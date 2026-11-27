@@ -1,8 +1,8 @@
-
 package com.loanengine.application.controller;
 
 import com.loanengine.application.dto.LoanApplicationRequest;
 import com.loanengine.application.dto.LoanApplicationResponse;
+import com.loanengine.application.dto.LoanApplicationStatusUpdateRequest;
 import com.loanengine.application.entity.LoanStatus;
 import com.loanengine.application.service.LoanApplicationService;
 
@@ -35,6 +35,19 @@ public class LoanApplicationController {
                 loanApplicationService.createLoanApplication(request);
 
         return ResponseEntity.status(HttpStatus.CREATED).body(response);
+    }
+
+    // Update loan application status
+    @PatchMapping("/{id}/status")
+    public ResponseEntity<LoanApplicationResponse>
+    updateLoanApplicationStatus(
+            @PathVariable Long id,
+            @Valid @RequestBody LoanApplicationStatusUpdateRequest request
+    ) {
+
+        return ResponseEntity.ok(
+                loanApplicationService.updateLoanApplicationStatus(id, request)
+        );
     }
 
     // Get all loan applications

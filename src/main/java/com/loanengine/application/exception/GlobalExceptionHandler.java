@@ -1,79 +1,99 @@
-
 package com.loanengine.application.exception;
 
-import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ProblemDetail;
-import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.MethodArgumentNotValidException;
 import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.RestControllerAdvice;
 
+import java.util.HashMap;
 import java.util.Map;
-import java.util.stream.Collectors;
 
 @RestControllerAdvice
 public class GlobalExceptionHandler {
 
     @ExceptionHandler(ResourceNotFoundException.class)
-    public ResponseEntity<ProblemDetail> handleNotFound(
-            ResourceNotFoundException exception) {
+    public ProblemDetail handleResourceNotFound(ResourceNotFoundException exception) {
 
-        ProblemDetail problem = ProblemDetail.forStatusAndDetail(
-                HttpStatus.NOT_FOUND, exception.getMessage());
+        ProblemDetail problemDetail =
+                ProblemDetail.forStatusAndDetail(
+                        HttpStatus.NOT_FOUND,
+                        exception.getMessage()
+                );
 
-        problem.setTitle("Resource Not Found");
+        problemDetail.setTitle("Resource Not Found");
 
-        return ResponseEntity.status(HttpStatus.NOT_FOUND).body(problem);
+        return problemDetail;
     }
 
     @ExceptionHandler(DuplicateResourceException.class)
-    public ResponseEntity<ProblemDetail> handleDuplicate(
-            DuplicateResourceException exception) {
+    public ProblemDetail handleDuplicateResource(DuplicateResourceException exception) {
 
-        ProblemDetail problem = ProblemDetail.forStatusAndDetail(
-                HttpStatus.CONFLICT, exception.getMessage());
+        ProblemDetail problemDetail =
+                ProblemDetail.forStatusAndDetail(
+                        HttpStatus.CONFLICT,
+                        exception.getMessage()
+                );
 
-        problem.setTitle("Duplicate Resource");
+        problemDetail.setTitle("Duplicate Resource");
 
-        return ResponseEntity.status(HttpStatus.CONFLICT).body(problem);
+        return problemDetail;
+    }
+
+    @ExceptionHandler(InvalidLoanStatusTransitionException.class)
+    public ProblemDetail handleInvalidLoanStatusTransition(
+            InvalidLoanStatusTransitionException exception) {
+
+        ProblemDetail problemDetail =
+                ProblemDetail.forStatusAndDetail(
+                        HttpStatus.BAD_REQUEST,
+                        exception.getMessage()
+                );
+
+        problemDetail.setTitle("Invalid Loan Status Transition");
+
+        return problemDetail;
     }
 
     @ExceptionHandler(MethodArgumentNotValidException.class)
-    public ResponseEntity<ProblemDetail> handleValidation(
+    public ProblemDetail handleValidationErrors(
             MethodArgumentNotValidException exception) {
 
-        Map<String, String> errors = exception.getBindingResult()
+        ProblemDetail problemDetail =
+                ProblemDetail.forStatusAndDetail(
+                        HttpStatus.BAD_REQUEST,
+                        "Request validation failed"
+                );
+
+        problemDetail.setTitle("Validation Failed");
+
+        Map<String, String> validationErrors = new HashMap<>();
+
+        exception.getBindingResult()
                 .getFieldErrors()
-                .stream()
-                .collect(Collectors.toMap(
-                        error -> error.getField(),
-                        error -> error.getDefaultMessage() == null
-                                ? "Invalid value"
-                                : error.getDefaultMessage(),
-                        (first, second) -> first
-                ));
+                .forEach(error ->
+                        validationErrors.put(
+                                error.getField(),
+                                error.getDefaultMessage()
+                        )
+                );
 
-        ProblemDetail problem = ProblemDetail.forStatusAndDetail(
-                HttpStatus.BAD_REQUEST, "Request validation failed");
+        problemDetail.setProperty("errors", validationErrors);
 
-        problem.setTitle("Validation Failed");
-        problem.setProperty("errors", errors);
-
-        return ResponseEntity.badRequest().body(problem);
+        return problemDetail;
     }
 
     @ExceptionHandler(Exception.class)
-    public ResponseEntity<ProblemDetail> handleUnexpected(
-            Exception exception) {
+    public ProblemDetail handleGenericException(Exception exception) {
 
-        ProblemDetail problem = ProblemDetail.forStatusAndDetail(
-                HttpStatus.INTERNAL_SERVER_ERROR,
-                "An unexpected error occurred");
+        ProblemDetail problemDetail =
+                ProblemDetail.forStatusAndDetail(
+                        HttpStatus.INTERNAL_SERVER_ERROR,
+                        "An unexpected error occurred"
+                );
 
-        problem.setTitle("Internal Server Error");
+        problemDetail.setTitle("Internal Server Error");
 
-        return ResponseEntity.status(HttpStatus.INTERNAL_SERVER_ERROR)
-                .body(problem);
+        return problemDetail;
     }
 }

@@ -1,8 +1,8 @@
-
 package com.loanengine.application.service;
 
 import com.loanengine.application.dto.LoanApplicationRequest;
 import com.loanengine.application.dto.LoanApplicationResponse;
+import com.loanengine.application.dto.LoanApplicationStatusUpdateRequest;
 import com.loanengine.application.entity.Customer;
 import com.loanengine.application.entity.LoanApplication;
 import com.loanengine.application.entity.LoanStatus;
@@ -21,13 +21,16 @@ public class LoanApplicationService {
 
     private final LoanApplicationRepository loanApplicationRepository;
     private final CustomerRepository customerRepository;
+    private final LoanApplicationStatusWorkflow statusWorkflow;
 
     public LoanApplicationService(
             LoanApplicationRepository loanApplicationRepository,
-            CustomerRepository customerRepository
+            CustomerRepository customerRepository,
+            LoanApplicationStatusWorkflow statusWorkflow
     ) {
         this.loanApplicationRepository = loanApplicationRepository;
         this.customerRepository = customerRepository;
+        this.statusWorkflow = statusWorkflow;
     }
 
     // Create a new loan application
@@ -52,6 +55,34 @@ public class LoanApplicationService {
                 loanApplicationRepository.save(loanApplication);
 
         return mapToResponse(savedApplication);
+    }
+
+    // Update loan application status through validated workflow
+    public LoanApplicationResponse updateLoanApplicationStatus(
+            Long loanApplicationId,
+            LoanApplicationStatusUpdateRequest request
+    ) {
+
+        LoanApplication loanApplication =
+                loanApplicationRepository.findById(loanApplicationId)
+                        .orElseThrow(() -> new ResourceNotFoundException(
+                                "Loan application not found with ID: "
+                                        + loanApplicationId
+                        ));
+
+        LoanStatus currentStatus = loanApplication.getStatus();
+        LoanStatus newStatus = request.getStatus();
+
+        // Validate the requested transition
+        statusWorkflow.validateTransition(currentStatus, newStatus);
+
+        // Apply the validated transition
+        loanApplication.setStatus(newStatus);
+
+        LoanApplication updatedApplication =
+                loanApplicationRepository.save(loanApplication);
+
+        return mapToResponse(updatedApplication);
     }
 
     // Get a loan application by ID
