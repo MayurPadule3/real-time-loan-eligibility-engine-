@@ -1,7 +1,9 @@
-
 package com.loanengine.application.eligibility.controller;
 
 import com.loanengine.application.eligibility.model.EligibilityResult;
+
+import com.loanengine.application.eligibility.dto.EligibilityDecisionHistoryResponse;
+
 import com.loanengine.application.service.LoanEligibilityService;
 
 import org.springframework.http.ResponseEntity;
@@ -15,9 +17,13 @@ public class LoanEligibilityController {
 
     public LoanEligibilityController(
             LoanEligibilityService loanEligibilityService) {
+
         this.loanEligibilityService = loanEligibilityService;
     }
 
+    /**
+     * Evaluates loan eligibility.
+     */
     @PostMapping("/{loanApplicationId}/evaluate")
     public ResponseEntity<EligibilityResult> evaluateLoanEligibility(
             @PathVariable Long loanApplicationId) {
@@ -28,5 +34,22 @@ public class LoanEligibilityController {
                 );
 
         return ResponseEntity.ok(result);
+    }
+
+    /**
+     * Retrieves eligibility decision history
+     * for a loan application.
+     */
+    @GetMapping("/loan-applications/{loanApplicationId}/history")
+    public ResponseEntity<EligibilityDecisionHistoryResponse>
+    getEligibilityDecisionHistory(
+            @PathVariable Long loanApplicationId) {
+
+        EligibilityDecisionHistoryResponse response =
+                loanEligibilityService.getEligibilityDecisionHistory(
+                        loanApplicationId
+                );
+
+        return ResponseEntity.ok(response);
     }
 }

@@ -3,12 +3,14 @@ package com.loanengine.application.service;
 
 import com.loanengine.application.entity.CreditProfile;
 import com.loanengine.application.entity.Customer;
+import com.loanengine.application.entity.EligibilityDecisionEntity;
 import com.loanengine.application.entity.LoanApplication;
 import com.loanengine.application.entity.LoanStatus;
 
 import com.loanengine.application.exception.ResourceNotFoundException;
 
 import com.loanengine.application.repository.LoanApplicationRepository;
+import com.loanengine.application.repository.EligibilityDecisionRepository;
 
 import com.loanengine.application.scoring.CreditScoreResult;
 import com.loanengine.application.scoring.CreditRiskCategory;
@@ -23,6 +25,7 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 
+import org.mockito.ArgumentCaptor;
 import org.mockito.InjectMocks;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
@@ -49,6 +52,9 @@ class LoanEligibilityServiceTest {
     @Mock
     private EligibilityRuleEvaluator eligibilityRuleEvaluator;
 
+    @Mock
+    private EligibilityDecisionRepository eligibilityDecisionRepository;
+
     @InjectMocks
     private LoanEligibilityService loanEligibilityService;
 
@@ -65,7 +71,7 @@ class LoanEligibilityServiceTest {
     void setUp() {
 
         // Create mocks only.
-        // Do not put common Mockito stubbings here.
+        // Avoid common Mockito stubbings here.
         customer = mock(Customer.class);
         loanApplication = mock(LoanApplication.class);
         creditProfile = mock(CreditProfile.class);
@@ -107,7 +113,7 @@ class LoanEligibilityServiceTest {
     }
 
     @Test
-    void evaluateLoanEligibilityShouldReturnEligibilityResult() {
+    void evaluateLoanEligibilityShouldReturnResultAndPersistDecision() {
 
         // Arrange
         configureValidLoanApplication();
@@ -139,7 +145,7 @@ class LoanEligibilityServiceTest {
                         loanApplicationId
                 );
 
-        // Assert
+        // Assert returned result
         assertNotNull(result);
 
         assertEquals(
@@ -154,6 +160,7 @@ class LoanEligibilityServiceTest {
                 result.creditRiskCategory()
         );
 
+        // Verify existing workflow
         verify(loanApplicationRepository)
                 .findById(loanApplicationId);
 
@@ -169,6 +176,58 @@ class LoanEligibilityServiceTest {
                         creditProfile,
                         creditScoreResult
                 );
+
+        // Verify decision persistence
+        ArgumentCaptor<EligibilityDecisionEntity> captor =
+                ArgumentCaptor.forClass(EligibilityDecisionEntity.class);
+
+        verify(eligibilityDecisionRepository)
+                .save(captor.capture());
+
+        EligibilityDecisionEntity savedDecision =
+                captor.getValue();
+
+        assertNotNull(savedDecision);
+
+        assertSame(
+                loanApplication,
+                savedDecision.getLoanApplication()
+        );
+
+        assertSame(
+                creditProfile,
+                savedDecision.getCreditProfile()
+        );
+
+        assertEquals(
+                EligibilityDecision.APPROVED,
+                savedDecision.getDecision()
+        );
+
+        assertEquals(
+                List.of(EligibilityReason.ELIGIBLE),
+                savedDecision.getReasons()
+        );
+
+        assertEquals(
+                new BigDecimal("39.61"),
+                savedDecision.getDebtToIncomeRatio()
+        );
+
+        assertEquals(
+                808,
+                savedDecision.getCreditScore()
+        );
+
+        assertEquals(
+                CreditRiskCategory.LOW,
+                savedDecision.getCreditRiskCategory()
+        );
+
+        assertEquals(
+                "1.0",
+                savedDecision.getRuleVersion()
+        );
     }
 
     @Test
@@ -194,7 +253,8 @@ class LoanEligibilityServiceTest {
                 loanApplicationRepository,
                 creditProfileService,
                 creditScoringService,
-                eligibilityRuleEvaluator
+                eligibilityRuleEvaluator,
+                eligibilityDecisionRepository
         );
     }
 
@@ -219,7 +279,8 @@ class LoanEligibilityServiceTest {
         verifyNoInteractions(
                 creditProfileService,
                 creditScoringService,
-                eligibilityRuleEvaluator
+                eligibilityRuleEvaluator,
+                eligibilityDecisionRepository
         );
     }
 
@@ -251,12 +312,13 @@ class LoanEligibilityServiceTest {
 
         verifyNoInteractions(
                 creditScoringService,
-                eligibilityRuleEvaluator
+                eligibilityRuleEvaluator,
+                eligibilityDecisionRepository
         );
     }
 
     @Test
-    void evaluateLoanEligibilityShouldSkipScoringWhenPaymentHistoryIsMissing() {
+    void evaluateLoanEligibilityShouldReturnManualReviewWhenPaymentHistoryIsMissingAndPersistDecision() {
 
         // Arrange
         configureValidLoanApplication();
@@ -273,11 +335,23 @@ class LoanEligibilityServiceTest {
         when(creditProfile.getOnTimePaymentsLast12Months())
                 .thenReturn(0);
 
+        EligibilityResult manualReviewResult =
+                new EligibilityResult(
+                        EligibilityDecision.MANUAL_REVIEW,
+                        List.of(
+                                EligibilityReason.INSUFFICIENT_CREDIT_DATA
+                        ),
+                        new BigDecimal("39.61"),
+                        null,
+                        null,
+                        "1.0"
+                );
+
         when(eligibilityRuleEvaluator.evaluate(
                 loanApplication,
                 creditProfile,
                 null
-        )).thenReturn(eligibilityResult);
+        )).thenReturn(manualReviewResult);
 
         // Act
         EligibilityResult result =
@@ -285,9 +359,24 @@ class LoanEligibilityServiceTest {
                         loanApplicationId
                 );
 
-        // Assert
+        // Assert result
         assertNotNull(result);
 
+        assertEquals(
+                EligibilityDecision.MANUAL_REVIEW,
+                result.decision()
+        );
+
+        assertNull(result.creditScore());
+
+        assertNull(result.creditRiskCategory());
+
+        assertEquals(
+                List.of(EligibilityReason.INSUFFICIENT_CREDIT_DATA),
+                result.reasons()
+        );
+
+        // Verify credit score calculation was skipped
         verify(creditScoringService, never())
                 .calculateCreditScore(any(CreditProfile.class));
 
@@ -297,6 +386,39 @@ class LoanEligibilityServiceTest {
                         creditProfile,
                         null
                 );
+
+        // Verify MANUAL_REVIEW decision is persisted
+        ArgumentCaptor<EligibilityDecisionEntity> captor =
+                ArgumentCaptor.forClass(EligibilityDecisionEntity.class);
+
+        verify(eligibilityDecisionRepository)
+                .save(captor.capture());
+
+        EligibilityDecisionEntity savedDecision =
+                captor.getValue();
+
+        assertNotNull(savedDecision);
+
+        assertEquals(
+                EligibilityDecision.MANUAL_REVIEW,
+                savedDecision.getDecision()
+        );
+
+        assertEquals(
+                List.of(EligibilityReason.INSUFFICIENT_CREDIT_DATA),
+                savedDecision.getReasons()
+        );
+
+        assertNull(savedDecision.getCreditScore());
+
+        assertNull(savedDecision.getCreditRiskCategory());
+
+        assertEquals(
+                new BigDecimal("39.61"),
+                savedDecision.getDebtToIncomeRatio()
+        );
+
+        assertEquals("1.0", savedDecision.getRuleVersion());
     }
 
     @Test
@@ -320,7 +442,8 @@ class LoanEligibilityServiceTest {
         verifyNoInteractions(
                 creditProfileService,
                 creditScoringService,
-                eligibilityRuleEvaluator
+                eligibilityRuleEvaluator,
+                eligibilityDecisionRepository
         );
     }
 }
