@@ -2,6 +2,8 @@ package com.loanengine.application.exception;
 
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ProblemDetail;
+import org.springframework.security.access.AccessDeniedException;
+import org.springframework.security.core.AuthenticationException;
 import org.springframework.web.bind.MethodArgumentNotValidException;
 import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.RestControllerAdvice;
@@ -13,7 +15,8 @@ import java.util.Map;
 public class GlobalExceptionHandler {
 
     @ExceptionHandler(ResourceNotFoundException.class)
-    public ProblemDetail handleResourceNotFound(ResourceNotFoundException exception) {
+    public ProblemDetail handleResourceNotFound(
+            ResourceNotFoundException exception) {
 
         ProblemDetail problemDetail =
                 ProblemDetail.forStatusAndDetail(
@@ -27,7 +30,8 @@ public class GlobalExceptionHandler {
     }
 
     @ExceptionHandler(DuplicateResourceException.class)
-    public ProblemDetail handleDuplicateResource(DuplicateResourceException exception) {
+    public ProblemDetail handleDuplicateResource(
+            DuplicateResourceException exception) {
 
         ProblemDetail problemDetail =
                 ProblemDetail.forStatusAndDetail(
@@ -83,8 +87,65 @@ public class GlobalExceptionHandler {
         return problemDetail;
     }
 
+    @ExceptionHandler(EmailAlreadyRegisteredException.class)
+    public ProblemDetail handleEmailAlreadyRegistered(
+            EmailAlreadyRegisteredException exception) {
+
+        ProblemDetail problemDetail =
+                ProblemDetail.forStatusAndDetail(
+                        HttpStatus.CONFLICT,
+                        exception.getMessage()
+                );
+
+        problemDetail.setTitle("Email Already Registered");
+
+        return problemDetail;
+    }
+
+    /**
+     * Handles authentication failures.
+     * Incorrect password or nonexistent user.
+     */
+    @ExceptionHandler(AuthenticationException.class)
+    public ProblemDetail handleAuthenticationException(
+            AuthenticationException exception) {
+
+        ProblemDetail problemDetail =
+                ProblemDetail.forStatusAndDetail(
+                        HttpStatus.UNAUTHORIZED,
+                        "Invalid email or password"
+                );
+
+        problemDetail.setTitle("Unauthorized");
+
+        return problemDetail;
+    }
+
+    /**
+     * Handles authorization failures.
+     * Authenticated user does not have sufficient permissions.
+     */
+    @ExceptionHandler(AccessDeniedException.class)
+    public ProblemDetail handleAccessDeniedException(
+            AccessDeniedException exception) {
+
+        ProblemDetail problemDetail =
+                ProblemDetail.forStatusAndDetail(
+                        HttpStatus.FORBIDDEN,
+                        "You do not have permission to access this resource"
+                );
+
+        problemDetail.setTitle("Forbidden");
+
+        return problemDetail;
+    }
+
+    /**
+     * Fallback handler for unexpected exceptions.
+     */
     @ExceptionHandler(Exception.class)
-    public ProblemDetail handleGenericException(Exception exception) {
+    public ProblemDetail handleGenericException(
+            Exception exception) {
 
         ProblemDetail problemDetail =
                 ProblemDetail.forStatusAndDetail(

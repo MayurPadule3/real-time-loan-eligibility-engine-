@@ -10,6 +10,7 @@ import jakarta.validation.Valid;
 
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
+import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.web.bind.annotation.*;
 
 import java.util.List;
@@ -26,8 +27,12 @@ public class LoanApplicationController {
         this.loanApplicationService = loanApplicationService;
     }
 
-    // Submit a new loan application
+    // Create loan application
     @PostMapping
+    @PreAuthorize("""
+            hasAnyRole('LOAN_OFFICER', 'ADMIN')
+            or @customerOwnershipService.isCurrentCustomer(#request.customerId)
+            """)
     public ResponseEntity<LoanApplicationResponse> createLoanApplication(
             @Valid @RequestBody LoanApplicationRequest request
     ) {
@@ -39,12 +44,12 @@ public class LoanApplicationController {
 
     // Update loan application status
     @PatchMapping("/{id}/status")
+    @PreAuthorize("hasAnyRole('LOAN_OFFICER', 'ADMIN')")
     public ResponseEntity<LoanApplicationResponse>
     updateLoanApplicationStatus(
-            @PathVariable Long id,
+            @PathVariable("id") Long id,
             @Valid @RequestBody LoanApplicationStatusUpdateRequest request
     ) {
-
         return ResponseEntity.ok(
                 loanApplicationService.updateLoanApplicationStatus(id, request)
         );
@@ -52,8 +57,8 @@ public class LoanApplicationController {
 
     // Get all loan applications
     @GetMapping
+    @PreAuthorize("hasAnyRole('LOAN_OFFICER', 'ADMIN')")
     public ResponseEntity<List<LoanApplicationResponse>> getAllLoanApplications() {
-
         return ResponseEntity.ok(
                 loanApplicationService.getAllLoanApplications()
         );
@@ -61,19 +66,27 @@ public class LoanApplicationController {
 
     // Get loan application by ID
     @GetMapping("/{id}")
+    @PreAuthorize("""
+            @customerOwnershipService.ownsLoanApplication(#id)
+            or hasAnyRole('LOAN_OFFICER', 'ADMIN')
+            """)
     public ResponseEntity<LoanApplicationResponse> getLoanApplicationById(
-            @PathVariable Long id
+            @PathVariable("id") Long id
     ) {
         return ResponseEntity.ok(
                 loanApplicationService.getLoanApplicationById(id)
         );
     }
 
-    // Get loan applications by customer ID
+    // Get loan applications belonging to a customer
     @GetMapping("/customer/{customerId}")
+    @PreAuthorize("""
+            @customerOwnershipService.isCurrentCustomer(#customerId)
+            or hasAnyRole('LOAN_OFFICER', 'ADMIN')
+            """)
     public ResponseEntity<List<LoanApplicationResponse>>
     getLoanApplicationsByCustomerId(
-            @PathVariable Long customerId
+            @PathVariable("customerId") Long customerId
     ) {
         return ResponseEntity.ok(
                 loanApplicationService.getLoanApplicationsByCustomerId(customerId)
@@ -82,9 +95,10 @@ public class LoanApplicationController {
 
     // Get loan applications by status
     @GetMapping("/status/{status}")
+    @PreAuthorize("hasAnyRole('LOAN_OFFICER', 'ADMIN')")
     public ResponseEntity<List<LoanApplicationResponse>>
     getLoanApplicationsByStatus(
-            @PathVariable LoanStatus status
+            @PathVariable("status") LoanStatus status
     ) {
         return ResponseEntity.ok(
                 loanApplicationService.getLoanApplicationsByStatus(status)

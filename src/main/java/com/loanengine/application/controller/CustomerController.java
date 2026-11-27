@@ -1,4 +1,3 @@
-
 package com.loanengine.application.controller;
 
 import com.loanengine.application.dto.CustomerRequest;
@@ -9,6 +8,7 @@ import com.loanengine.application.service.CustomerService;
 import jakarta.validation.Valid;
 
 import org.springframework.http.HttpStatus;
+import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.web.bind.annotation.*;
 
 import java.util.List;
@@ -23,8 +23,10 @@ public class CustomerController {
         this.customerService = customerService;
     }
 
+    // Create customer
     @PostMapping
     @ResponseStatus(HttpStatus.CREATED)
+    @PreAuthorize("hasAnyRole('LOAN_OFFICER', 'ADMIN')")
     public CustomerResponse createCustomer(
             @Valid @RequestBody CustomerRequest request) {
 
@@ -42,15 +44,23 @@ public class CustomerController {
         return mapToResponse(savedCustomer);
     }
 
+    // Get customer by ID
     @GetMapping("/{id}")
-    public CustomerResponse getCustomerById(@PathVariable Long id) {
+    @PreAuthorize("""
+            @customerOwnershipService.isCurrentCustomer(#id)
+            or hasAnyRole('LOAN_OFFICER', 'ADMIN')
+            """)
+    public CustomerResponse getCustomerById(
+            @PathVariable("id") Long id) {
 
         Customer customer = customerService.getCustomerById(id);
 
         return mapToResponse(customer);
     }
 
+    // Get all customers
     @GetMapping
+    @PreAuthorize("hasAnyRole('LOAN_OFFICER', 'ADMIN')")
     public List<CustomerResponse> getAllCustomers() {
 
         return customerService.getAllCustomers()
