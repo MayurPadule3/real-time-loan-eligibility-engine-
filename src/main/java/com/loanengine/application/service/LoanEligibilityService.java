@@ -1,5 +1,6 @@
 package com.loanengine.application.service;
 
+import com.loanengine.application.exception.InvalidLoanStatusTransitionException;
 import com.loanengine.application.scoring.CreditScoreResult;
 import com.loanengine.application.scoring.service.CreditScoringService;
 
@@ -31,39 +32,45 @@ public class LoanEligibilityService {
     private final CreditScoringService creditScoringService;
     private final EligibilityRuleEvaluator eligibilityRuleEvaluator;
     private final EligibilityDecisionRepository eligibilityDecisionRepository;
+    private final LoanApplicationStatusWorkflow statusWorkflow;
 
     public LoanEligibilityService(
             LoanApplicationRepository loanApplicationRepository,
             CreditProfileService creditProfileService,
             CreditScoringService creditScoringService,
             EligibilityRuleEvaluator eligibilityRuleEvaluator,
-            EligibilityDecisionRepository eligibilityDecisionRepository) {
+            EligibilityDecisionRepository eligibilityDecisionRepository,
+            LoanApplicationStatusWorkflow statusWorkflow) {
 
         this.loanApplicationRepository = loanApplicationRepository;
         this.creditProfileService = creditProfileService;
         this.creditScoringService = creditScoringService;
         this.eligibilityRuleEvaluator = eligibilityRuleEvaluator;
         this.eligibilityDecisionRepository = eligibilityDecisionRepository;
+        this.statusWorkflow = statusWorkflow;
     }
 
     /**
-     * Evaluates loan eligibility and persists the resulting decision.
+     * Evaluates loan eligibility, persists the decision,
+     * and updates the loan application status.
      *
-     * Every successful evaluation creates a new history record.
-     * Loan application status is not changed by this method.
+     * Each successful evaluation creates a decision-history record.
+     *
+     * The decision persistence and loan-status update happen
+     * within the same transaction.
      */
     @Transactional
     public EligibilityResult evaluateLoanEligibility(
             Long loanApplicationId) {
 
-        // Validate loan application ID.
+        // Step 1: Validate loan application ID.
         if (loanApplicationId == null || loanApplicationId <= 0) {
             throw new IllegalArgumentException(
                     "A valid loan application ID is required."
             );
         }
 
-        // Step 1: Retrieve loan application.
+        // Step 2: Retrieve loan application.
         LoanApplication loanApplication =
                 loanApplicationRepository.findById(loanApplicationId)
                         .orElseThrow(() -> new ResourceNotFoundException(
@@ -71,26 +78,27 @@ public class LoanEligibilityService {
                                         + loanApplicationId
                         ));
 
-        // Step 2: Validate application status.
-        LoanStatus status = loanApplication.getStatus();
+        // Step 3: Validate application status.
+        LoanStatus currentStatus = loanApplication.getStatus();
 
-        if (status != LoanStatus.PENDING
-                && status != LoanStatus.UNDER_REVIEW) {
+        if (currentStatus != LoanStatus.PENDING
+                && currentStatus != LoanStatus.UNDER_REVIEW) {
 
-            throw new IllegalStateException(
+            throw new InvalidLoanStatusTransitionException(
                     "Loan application cannot be evaluated because its status is: "
-                            + status
+                            + currentStatus
             );
         }
 
-        // Step 3: Retrieve customer ID.
+        // Step 4: Retrieve customer ID.
         Long customerId = loanApplication.getCustomer().getId();
 
-        // Step 4: Retrieve latest credit profile.
+        // Step 5: Retrieve latest credit profile.
         CreditProfile creditProfile =
                 creditProfileService.getLatestCreditProfile(customerId);
 
-        // Step 5: Calculate credit score when sufficient payment history exists.
+        // Step 6: Calculate credit score when sufficient
+        // payment history exists.
         CreditScoreResult creditScoreResult = null;
 
         if (hasSufficientPaymentHistory(creditProfile)) {
@@ -101,7 +109,7 @@ public class LoanEligibilityService {
                     );
         }
 
-        // Step 6: Evaluate eligibility.
+        // Step 7: Evaluate eligibility.
         EligibilityResult eligibilityResult =
                 eligibilityRuleEvaluator.evaluate(
                         loanApplication,
@@ -109,7 +117,27 @@ public class LoanEligibilityService {
                         creditScoreResult
                 );
 
-        // Step 7: Persist decision.
+        // Step 8: Determine the new loan application status.
+        LoanStatus newStatus =
+                mapDecisionToLoanStatus(
+                        eligibilityResult.decision().name()
+                );
+
+        // Step 9: Validate the eligibility-engine transition.
+        statusWorkflow.validateEligibilityDecisionTransition(
+                currentStatus,
+                newStatus
+        );
+
+        // Step 10: Update application status if it changed.
+        if (currentStatus != newStatus) {
+
+            loanApplication.setStatus(newStatus);
+
+            loanApplicationRepository.save(loanApplication);
+        }
+
+        // Step 11: Persist eligibility decision history.
         EligibilityDecisionEntity decisionEntity =
                 new EligibilityDecisionEntity(
                         loanApplication,
@@ -124,8 +152,32 @@ public class LoanEligibilityService {
 
         eligibilityDecisionRepository.save(decisionEntity);
 
-        // Step 8: Return evaluation result.
+        // Step 12: Return evaluation result.
         return eligibilityResult;
+    }
+
+    /**
+     * Maps an eligibility decision to a loan application status.
+     */
+    private LoanStatus mapDecisionToLoanStatus(String decision) {
+
+        return switch (decision) {
+
+            case "APPROVED" ->
+                    LoanStatus.APPROVED;
+
+            case "REJECTED" ->
+                    LoanStatus.REJECTED;
+
+            case "MANUAL_REVIEW" ->
+                    LoanStatus.UNDER_REVIEW;
+
+            default ->
+                    throw new IllegalStateException(
+                            "Unsupported eligibility decision: "
+                                    + decision
+                    );
+        };
     }
 
     /**
@@ -160,16 +212,18 @@ public class LoanEligibilityService {
         // Step 4: Convert entities to DTOs.
         List<EligibilityDecisionHistoryItem> history =
                 decisions.stream()
-                        .map(decision -> new EligibilityDecisionHistoryItem(
-                                decision.getId(),
-                                decision.getDecision(),
-                                decision.getReasons(),
-                                decision.getDebtToIncomeRatio(),
-                                decision.getCreditScore(),
-                                decision.getCreditRiskCategory(),
-                                decision.getRuleVersion(),
-                                decision.getEvaluatedAt()
-                        ))
+                        .map(decision ->
+                                new EligibilityDecisionHistoryItem(
+                                        decision.getId(),
+                                        decision.getDecision(),
+                                        decision.getReasons(),
+                                        decision.getDebtToIncomeRatio(),
+                                        decision.getCreditScore(),
+                                        decision.getCreditRiskCategory(),
+                                        decision.getRuleVersion(),
+                                        decision.getEvaluatedAt()
+                                )
+                        )
                         .toList();
 
         // Step 5: Return response.

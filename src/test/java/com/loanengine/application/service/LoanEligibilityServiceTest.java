@@ -1,4 +1,3 @@
-
 package com.loanengine.application.service;
 
 import com.loanengine.application.entity.CreditProfile;
@@ -6,7 +5,7 @@ import com.loanengine.application.entity.Customer;
 import com.loanengine.application.entity.EligibilityDecisionEntity;
 import com.loanengine.application.entity.LoanApplication;
 import com.loanengine.application.entity.LoanStatus;
-
+import com.loanengine.application.exception.InvalidLoanStatusTransitionException;
 import com.loanengine.application.exception.ResourceNotFoundException;
 
 import com.loanengine.application.repository.LoanApplicationRepository;
@@ -55,6 +54,9 @@ class LoanEligibilityServiceTest {
     @Mock
     private EligibilityDecisionRepository eligibilityDecisionRepository;
 
+    @Mock
+    private LoanApplicationStatusWorkflow statusWorkflow;
+
     @InjectMocks
     private LoanEligibilityService loanEligibilityService;
 
@@ -70,8 +72,6 @@ class LoanEligibilityServiceTest {
     @BeforeEach
     void setUp() {
 
-        // Create mocks only.
-        // Avoid common Mockito stubbings here.
         customer = mock(Customer.class);
         loanApplication = mock(LoanApplication.class);
         creditProfile = mock(CreditProfile.class);
@@ -112,14 +112,10 @@ class LoanEligibilityServiceTest {
                 .thenReturn(customerId);
     }
 
-    @Test
-    void evaluateLoanEligibilityShouldReturnResultAndPersistDecision() {
-
-        // Arrange
-        configureValidLoanApplication();
-
-        when(loanApplicationRepository.findById(loanApplicationId))
-                .thenReturn(Optional.of(loanApplication));
+    /**
+     * Configures valid credit profile and credit score.
+     */
+    private void configureValidCreditProfile() {
 
         when(creditProfileService.getLatestCreditProfile(customerId))
                 .thenReturn(creditProfile);
@@ -132,6 +128,18 @@ class LoanEligibilityServiceTest {
 
         when(creditScoringService.calculateCreditScore(creditProfile))
                 .thenReturn(creditScoreResult);
+    }
+
+    @Test
+    void evaluateLoanEligibilityShouldReturnResultAndPersistDecision() {
+
+        // Arrange
+        configureValidLoanApplication();
+
+        when(loanApplicationRepository.findById(loanApplicationId))
+                .thenReturn(Optional.of(loanApplication));
+
+        configureValidCreditProfile();
 
         when(eligibilityRuleEvaluator.evaluate(
                 loanApplication,
@@ -176,6 +184,19 @@ class LoanEligibilityServiceTest {
                         creditProfile,
                         creditScoreResult
                 );
+
+        // Verify APPROVED status update
+        verify(statusWorkflow)
+                .validateEligibilityDecisionTransition(
+                        LoanStatus.PENDING,
+                        LoanStatus.APPROVED
+                );
+
+        verify(loanApplication)
+                .setStatus(LoanStatus.APPROVED);
+
+        verify(loanApplicationRepository)
+                .save(loanApplication);
 
         // Verify decision persistence
         ArgumentCaptor<EligibilityDecisionEntity> captor =
@@ -231,61 +252,7 @@ class LoanEligibilityServiceTest {
     }
 
     @Test
-    void evaluateLoanEligibilityShouldThrowExceptionWhenIdIsInvalid() {
-
-        // Act and Assert
-        assertThrows(
-                IllegalArgumentException.class,
-                () -> loanEligibilityService.evaluateLoanEligibility(null)
-        );
-
-        assertThrows(
-                IllegalArgumentException.class,
-                () -> loanEligibilityService.evaluateLoanEligibility(0L)
-        );
-
-        assertThrows(
-                IllegalArgumentException.class,
-                () -> loanEligibilityService.evaluateLoanEligibility(-1L)
-        );
-
-        verifyNoInteractions(
-                loanApplicationRepository,
-                creditProfileService,
-                creditScoringService,
-                eligibilityRuleEvaluator,
-                eligibilityDecisionRepository
-        );
-    }
-
-    @Test
-    void evaluateLoanEligibilityShouldThrowExceptionWhenLoanApplicationDoesNotExist() {
-
-        // Arrange
-        when(loanApplicationRepository.findById(loanApplicationId))
-                .thenReturn(Optional.empty());
-
-        // Act and Assert
-        assertThrows(
-                ResourceNotFoundException.class,
-                () -> loanEligibilityService.evaluateLoanEligibility(
-                        loanApplicationId
-                )
-        );
-
-        verify(loanApplicationRepository)
-                .findById(loanApplicationId);
-
-        verifyNoInteractions(
-                creditProfileService,
-                creditScoringService,
-                eligibilityRuleEvaluator,
-                eligibilityDecisionRepository
-        );
-    }
-
-    @Test
-    void evaluateLoanEligibilityShouldThrowExceptionWhenCreditProfileDoesNotExist() {
+    void evaluateLoanEligibilityShouldUpdateStatusToRejected() {
 
         // Arrange
         configureValidLoanApplication();
@@ -293,32 +260,86 @@ class LoanEligibilityServiceTest {
         when(loanApplicationRepository.findById(loanApplicationId))
                 .thenReturn(Optional.of(loanApplication));
 
-        when(creditProfileService.getLatestCreditProfile(customerId))
-                .thenThrow(new ResourceNotFoundException(
-                        "No credit profile found for customer ID: "
-                                + customerId
-                ));
+        configureValidCreditProfile();
 
-        // Act and Assert
-        assertThrows(
-                ResourceNotFoundException.class,
-                () -> loanEligibilityService.evaluateLoanEligibility(
+        EligibilityResult rejectedResult =
+                new EligibilityResult(
+                        EligibilityDecision.REJECTED,
+                        List.of(
+                                EligibilityReason.HIGH_DEBT_TO_INCOME_RATIO
+                        ),
+                        new BigDecimal("55.00"),
+                        808,
+                        CreditRiskCategory.HIGH,
+                        "1.0"
+                );
+
+        when(eligibilityRuleEvaluator.evaluate(
+                loanApplication,
+                creditProfile,
+                creditScoreResult
+        )).thenReturn(rejectedResult);
+
+        // Act
+        EligibilityResult result =
+                loanEligibilityService.evaluateLoanEligibility(
                         loanApplicationId
-                )
+                );
+
+        // Assert
+        assertNotNull(result);
+
+        assertEquals(
+                EligibilityDecision.REJECTED,
+                result.decision()
         );
 
-        verify(creditProfileService)
-                .getLatestCreditProfile(customerId);
-
-        verifyNoInteractions(
-                creditScoringService,
-                eligibilityRuleEvaluator,
-                eligibilityDecisionRepository
+        assertEquals(
+                List.of(EligibilityReason.HIGH_DEBT_TO_INCOME_RATIO),
+                result.reasons()
         );
+
+        assertEquals(
+                new BigDecimal("55.00"),
+                result.debtToIncomeRatio()
+        );
+
+        assertEquals(
+                808,
+                result.creditScore()
+        );
+
+        assertEquals(
+                CreditRiskCategory.HIGH,
+                result.creditRiskCategory()
+        );
+
+        assertEquals(
+                "1.0",
+                result.ruleVersion()
+        );
+
+        // Verify workflow validation
+        verify(statusWorkflow)
+                .validateEligibilityDecisionTransition(
+                        LoanStatus.PENDING,
+                        LoanStatus.REJECTED
+                );
+
+        // Verify loan application status update
+        verify(loanApplication)
+                .setStatus(LoanStatus.REJECTED);
+
+        verify(loanApplicationRepository)
+                .save(loanApplication);
+
+        // Verify eligibility decision persistence
+        verify(eligibilityDecisionRepository)
+                .save(any(EligibilityDecisionEntity.class));
     }
 
     @Test
-    void evaluateLoanEligibilityShouldReturnManualReviewWhenPaymentHistoryIsMissingAndPersistDecision() {
+    void evaluateLoanEligibilityShouldUpdateStatusToUnderReviewWhenManualReviewRequired() {
 
         // Arrange
         configureValidLoanApplication();
@@ -387,6 +408,19 @@ class LoanEligibilityServiceTest {
                         null
                 );
 
+        // Verify status moves to UNDER_REVIEW
+        verify(statusWorkflow)
+                .validateEligibilityDecisionTransition(
+                        LoanStatus.PENDING,
+                        LoanStatus.UNDER_REVIEW
+                );
+
+        verify(loanApplication)
+                .setStatus(LoanStatus.UNDER_REVIEW);
+
+        verify(loanApplicationRepository)
+                .save(loanApplication);
+
         // Verify MANUAL_REVIEW decision is persisted
         ArgumentCaptor<EligibilityDecisionEntity> captor =
                 ArgumentCaptor.forClass(EligibilityDecisionEntity.class);
@@ -418,7 +452,100 @@ class LoanEligibilityServiceTest {
                 savedDecision.getDebtToIncomeRatio()
         );
 
-        assertEquals("1.0", savedDecision.getRuleVersion());
+        assertEquals(
+                "1.0",
+                savedDecision.getRuleVersion()
+        );
+    }
+
+    @Test
+    void evaluateLoanEligibilityShouldThrowExceptionWhenIdIsInvalid() {
+
+        // Act and Assert
+        assertThrows(
+                IllegalArgumentException.class,
+                () -> loanEligibilityService.evaluateLoanEligibility(null)
+        );
+
+        assertThrows(
+                IllegalArgumentException.class,
+                () -> loanEligibilityService.evaluateLoanEligibility(0L)
+        );
+
+        assertThrows(
+                IllegalArgumentException.class,
+                () -> loanEligibilityService.evaluateLoanEligibility(-1L)
+        );
+
+        verifyNoInteractions(
+                loanApplicationRepository,
+                creditProfileService,
+                creditScoringService,
+                eligibilityRuleEvaluator,
+                eligibilityDecisionRepository,
+                statusWorkflow
+        );
+    }
+
+    @Test
+    void evaluateLoanEligibilityShouldThrowExceptionWhenLoanApplicationDoesNotExist() {
+
+        // Arrange
+        when(loanApplicationRepository.findById(loanApplicationId))
+                .thenReturn(Optional.empty());
+
+        // Act and Assert
+        assertThrows(
+                ResourceNotFoundException.class,
+                () -> loanEligibilityService.evaluateLoanEligibility(
+                        loanApplicationId
+                )
+        );
+
+        verify(loanApplicationRepository)
+                .findById(loanApplicationId);
+
+        verifyNoInteractions(
+                creditProfileService,
+                creditScoringService,
+                eligibilityRuleEvaluator,
+                eligibilityDecisionRepository,
+                statusWorkflow
+        );
+    }
+
+    @Test
+    void evaluateLoanEligibilityShouldThrowExceptionWhenCreditProfileDoesNotExist() {
+
+        // Arrange
+        configureValidLoanApplication();
+
+        when(loanApplicationRepository.findById(loanApplicationId))
+                .thenReturn(Optional.of(loanApplication));
+
+        when(creditProfileService.getLatestCreditProfile(customerId))
+                .thenThrow(new ResourceNotFoundException(
+                        "No credit profile found for customer ID: "
+                                + customerId
+                ));
+
+        // Act and Assert
+        assertThrows(
+                ResourceNotFoundException.class,
+                () -> loanEligibilityService.evaluateLoanEligibility(
+                        loanApplicationId
+                )
+        );
+
+        verify(creditProfileService)
+                .getLatestCreditProfile(customerId);
+
+        verifyNoInteractions(
+                creditScoringService,
+                eligibilityRuleEvaluator,
+                eligibilityDecisionRepository,
+                statusWorkflow
+        );
     }
 
     @Test
@@ -433,7 +560,7 @@ class LoanEligibilityServiceTest {
 
         // Act and Assert
         assertThrows(
-                IllegalStateException.class,
+                InvalidLoanStatusTransitionException.class,
                 () -> loanEligibilityService.evaluateLoanEligibility(
                         loanApplicationId
                 )
@@ -443,7 +570,8 @@ class LoanEligibilityServiceTest {
                 creditProfileService,
                 creditScoringService,
                 eligibilityRuleEvaluator,
-                eligibilityDecisionRepository
+                eligibilityDecisionRepository,
+                statusWorkflow
         );
     }
 }
