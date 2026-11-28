@@ -6,6 +6,8 @@ import com.loanengine.application.dto.LoanApplicationStatusUpdateRequest;
 import com.loanengine.application.entity.Customer;
 import com.loanengine.application.entity.LoanApplication;
 import com.loanengine.application.entity.LoanStatus;
+import com.loanengine.application.event.LoanApplicationEventProducer;
+import com.loanengine.application.event.LoanApplicationSubmittedEvent;
 import com.loanengine.application.exception.ResourceNotFoundException;
 import com.loanengine.application.repository.CustomerRepository;
 import com.loanengine.application.repository.LoanApplicationRepository;
@@ -13,7 +15,9 @@ import com.loanengine.application.repository.LoanApplicationRepository;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
+import java.time.LocalDateTime;
 import java.util.List;
+import java.util.UUID;
 
 @Service
 @Transactional
@@ -22,15 +26,18 @@ public class LoanApplicationService {
     private final LoanApplicationRepository loanApplicationRepository;
     private final CustomerRepository customerRepository;
     private final LoanApplicationStatusWorkflow statusWorkflow;
+    private final LoanApplicationEventProducer eventProducer;
 
     public LoanApplicationService(
             LoanApplicationRepository loanApplicationRepository,
             CustomerRepository customerRepository,
-            LoanApplicationStatusWorkflow statusWorkflow
+            LoanApplicationStatusWorkflow statusWorkflow,
+            LoanApplicationEventProducer eventProducer
     ) {
         this.loanApplicationRepository = loanApplicationRepository;
         this.customerRepository = customerRepository;
         this.statusWorkflow = statusWorkflow;
+        this.eventProducer = eventProducer;
     }
 
     // Create a new loan application
@@ -53,6 +60,20 @@ public class LoanApplicationService {
 
         LoanApplication savedApplication =
                 loanApplicationRepository.save(loanApplication);
+
+        // Create event after the application is saved
+        LoanApplicationSubmittedEvent event =
+                new LoanApplicationSubmittedEvent(
+                        UUID.randomUUID(),
+                        savedApplication.getId(),
+                        customer.getId(),
+                        savedApplication.getLoanAmount(),
+                        savedApplication.getLoanPurpose(),
+                        LocalDateTime.now()
+                );
+
+        // Publish event to Kafka
+        eventProducer.publishLoanApplicationSubmitted(event);
 
         return mapToResponse(savedApplication);
     }

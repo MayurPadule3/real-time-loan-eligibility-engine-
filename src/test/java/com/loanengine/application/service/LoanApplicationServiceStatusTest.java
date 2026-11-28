@@ -4,10 +4,12 @@ import com.loanengine.application.dto.LoanApplicationStatusUpdateRequest;
 import com.loanengine.application.entity.Customer;
 import com.loanengine.application.entity.LoanApplication;
 import com.loanengine.application.entity.LoanStatus;
+import com.loanengine.application.event.LoanApplicationEventProducer;
 import com.loanengine.application.exception.InvalidLoanStatusTransitionException;
 import com.loanengine.application.exception.ResourceNotFoundException;
 import com.loanengine.application.repository.CustomerRepository;
 import com.loanengine.application.repository.LoanApplicationRepository;
+
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 
@@ -23,6 +25,7 @@ class LoanApplicationServiceStatusTest {
     private LoanApplicationRepository loanApplicationRepository;
     private CustomerRepository customerRepository;
     private LoanApplicationStatusWorkflow statusWorkflow;
+    private LoanApplicationEventProducer eventProducer;
     private LoanApplicationService loanApplicationService;
 
     private LoanApplication loanApplication;
@@ -34,11 +37,13 @@ class LoanApplicationServiceStatusTest {
         loanApplicationRepository = mock(LoanApplicationRepository.class);
         customerRepository = mock(CustomerRepository.class);
         statusWorkflow = new LoanApplicationStatusWorkflow();
+        eventProducer = mock(LoanApplicationEventProducer.class);
 
         loanApplicationService = new LoanApplicationService(
                 loanApplicationRepository,
                 customerRepository,
-                statusWorkflow
+                statusWorkflow,
+                eventProducer
         );
 
         loanApplication = mock(LoanApplication.class);

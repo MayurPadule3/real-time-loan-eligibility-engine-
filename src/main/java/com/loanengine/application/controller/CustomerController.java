@@ -3,6 +3,7 @@ package com.loanengine.application.controller;
 import com.loanengine.application.dto.CustomerRequest;
 import com.loanengine.application.dto.CustomerResponse;
 import com.loanengine.application.entity.Customer;
+import com.loanengine.application.service.CachedCustomerService;
 import com.loanengine.application.service.CustomerService;
 
 import jakarta.validation.Valid;
@@ -18,9 +19,14 @@ import java.util.List;
 public class CustomerController {
 
     private final CustomerService customerService;
+    private final CachedCustomerService cachedCustomerService;
 
-    public CustomerController(CustomerService customerService) {
+    public CustomerController(
+            CustomerService customerService,
+            CachedCustomerService cachedCustomerService) {
+
         this.customerService = customerService;
+        this.cachedCustomerService = cachedCustomerService;
     }
 
     // Create customer
@@ -53,9 +59,7 @@ public class CustomerController {
     public CustomerResponse getCustomerById(
             @PathVariable("id") Long id) {
 
-        Customer customer = customerService.getCustomerById(id);
-
-        return mapToResponse(customer);
+        return cachedCustomerService.getCustomerById(id);
     }
 
     // Get all customers

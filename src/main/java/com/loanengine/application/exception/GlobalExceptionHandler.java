@@ -14,6 +14,10 @@ import java.util.Map;
 @RestControllerAdvice
 public class GlobalExceptionHandler {
 
+    // =====================================================
+    // 404 - Resource Not Found
+    // =====================================================
+
     @ExceptionHandler(ResourceNotFoundException.class)
     public ProblemDetail handleResourceNotFound(
             ResourceNotFoundException exception) {
@@ -28,6 +32,10 @@ public class GlobalExceptionHandler {
 
         return problemDetail;
     }
+
+    // =====================================================
+    // 409 - Duplicate Resource
+    // =====================================================
 
     @ExceptionHandler(DuplicateResourceException.class)
     public ProblemDetail handleDuplicateResource(
@@ -44,6 +52,10 @@ public class GlobalExceptionHandler {
         return problemDetail;
     }
 
+    // =====================================================
+    // 400 - Invalid Loan Status Transition
+    // =====================================================
+
     @ExceptionHandler(InvalidLoanStatusTransitionException.class)
     public ProblemDetail handleInvalidLoanStatusTransition(
             InvalidLoanStatusTransitionException exception) {
@@ -58,6 +70,10 @@ public class GlobalExceptionHandler {
 
         return problemDetail;
     }
+
+    // =====================================================
+    // 400 - Validation Errors
+    // =====================================================
 
     @ExceptionHandler(MethodArgumentNotValidException.class)
     public ProblemDetail handleValidationErrors(
@@ -87,6 +103,10 @@ public class GlobalExceptionHandler {
         return problemDetail;
     }
 
+    // =====================================================
+    // 409 - Email Already Registered
+    // =====================================================
+
     @ExceptionHandler(EmailAlreadyRegisteredException.class)
     public ProblemDetail handleEmailAlreadyRegistered(
             EmailAlreadyRegisteredException exception) {
@@ -102,10 +122,10 @@ public class GlobalExceptionHandler {
         return problemDetail;
     }
 
-    /**
-     * Handles authentication failures.
-     * Incorrect password or nonexistent user.
-     */
+    // =====================================================
+    // 401 - Authentication Failure
+    // =====================================================
+
     @ExceptionHandler(AuthenticationException.class)
     public ProblemDetail handleAuthenticationException(
             AuthenticationException exception) {
@@ -121,10 +141,10 @@ public class GlobalExceptionHandler {
         return problemDetail;
     }
 
-    /**
-     * Handles authorization failures.
-     * Authenticated user does not have sufficient permissions.
-     */
+    // =====================================================
+    // 403 - Authorization Failure
+    // =====================================================
+
     @ExceptionHandler(AccessDeniedException.class)
     public ProblemDetail handleAccessDeniedException(
             AccessDeniedException exception) {
@@ -140,12 +160,21 @@ public class GlobalExceptionHandler {
         return problemDetail;
     }
 
-    /**
-     * Fallback handler for unexpected exceptions.
-     */
+    // =====================================================
+    // 500 - Unexpected Exception
+    // TEMPORARY DEBUGGING: prints actual exception
+    // =====================================================
+
     @ExceptionHandler(Exception.class)
     public ProblemDetail handleGenericException(
             Exception exception) {
+
+        // TEMPORARY: print actual exception in console
+        System.err.println("========================================");
+        System.err.println("UNEXPECTED APPLICATION EXCEPTION");
+        System.err.println("========================================");
+
+        exception.printStackTrace();
 
         ProblemDetail problemDetail =
                 ProblemDetail.forStatusAndDetail(
