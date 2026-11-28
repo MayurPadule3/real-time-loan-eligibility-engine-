@@ -77,7 +77,15 @@ function App() {
     role: localStorage.getItem('loanengine_role') || ''
   }));
 
-  const [active, setActive] = useState('Overview');
+  const isCustomer = (user.role || '').toUpperCase().includes('CUSTOMER');
+
+  const [active, setActive] = useState(() => {
+    const storedRole = (localStorage.getItem('loanengine_role') || '').toUpperCase();
+
+    return storedRole.includes('CUSTOMER')
+        ? 'Customer Portal'
+        : 'Overview';
+  });
   const [mobile, setMobile] = useState(false);
   const [query, setQuery] = useState('');
   const [customers, setCustomers] = useState([]);
@@ -106,9 +114,53 @@ function App() {
   const [dashboardLoading, setDashboardLoading] = useState(false);
   const [dashboardError, setDashboardError] = useState('');
   const [dashboardDecisions, setDashboardDecisions] = useState([]);
+  const [myApplications, setMyApplications] = useState([]);
+  const [myApplicationsLoading, setMyApplicationsLoading] = useState(false);
+  const [myApplicationsError, setMyApplicationsError] = useState('');
+  const [customerFormOpen, setCustomerFormOpen] = useState(false);
+  const [customerForm, setCustomerForm] = useState({ loanAmount: '', interestRate: '10.5', tenureMonths: '36', loanPurpose: '' });
+  const [customerSubmitting, setCustomerSubmitting] = useState(false);
+  const [customerFormError, setCustomerFormError] = useState('');
+  const [customerFormSuccess, setCustomerFormSuccess] = useState('');
+
 
   useEffect(() => {
-    if (active !== 'Customers' || !token) return;
+    if (!isCustomer || active !== 'Customer Portal' || !token) return;
+    setMyApplicationsLoading(true);
+    setMyApplicationsError('');
+    loanApi.getMyApplications()
+      .then(data => setMyApplications(Array.isArray(data) ? data : []))
+      .catch(error => setMyApplicationsError(error.message || 'Unable to load your applications.'))
+      .finally(() => setMyApplicationsLoading(false));
+  }, [active, token, isCustomer]);
+
+  async function submitCustomerApplication(e) {
+    e.preventDefault();
+    setCustomerFormError('');
+    setCustomerFormSuccess('');
+    setCustomerSubmitting(true);
+    try {
+      const payload = {
+        loanAmount: Number(customerForm.loanAmount),
+        interestRate: Number(customerForm.interestRate),
+        tenureMonths: Number(customerForm.tenureMonths),
+        loanPurpose: customerForm.loanPurpose.trim(),
+      };
+      await loanApi.createMyApplication(payload);
+      setCustomerFormSuccess('Your loan application was submitted successfully.');
+      setCustomerForm({ loanAmount: '', interestRate: '10.5', tenureMonths: '36', loanPurpose: '' });
+      setCustomerFormOpen(false);
+      const data = await loanApi.getMyApplications();
+      setMyApplications(Array.isArray(data) ? data : []);
+    } catch (error) {
+      setCustomerFormError(error.message || 'Unable to submit your application.');
+    } finally {
+      setCustomerSubmitting(false);
+    }
+  }
+
+  useEffect(() => {
+    if (isCustomer || active !== 'Customers' || !token) return;
 
     setCustomersLoading(true);
     setCustomersError('');
@@ -116,10 +168,10 @@ function App() {
       .then(data => setCustomers(Array.isArray(data) ? data : []))
       .catch(error => setCustomersError(error.message || 'Unable to load customers.'))
       .finally(() => setCustomersLoading(false));
-  }, [active, token]);
+  }, [active, token, isCustomer]);
 
   useEffect(() => {
-    if (active !== 'Credit Scoring' || !token) return;
+    if (isCustomer || active !== 'Credit Scoring' || !token) return;
     setCustomersLoading(true);
     setCustomersError('');
     customerApi.getAll()
@@ -148,7 +200,7 @@ function App() {
   }
 
   useEffect(() => {
-    if (!['Loan Applications', 'Eligibility Decisions', 'Decision History'].includes(active) || !token) return;
+    if (isCustomer || !['Loan Applications', 'Eligibility Decisions', 'Decision History'].includes(active) || !token) return;
 
     setLoansLoading(true);
     setLoansError('');
@@ -161,10 +213,10 @@ function App() {
       })
       .catch(error => setLoansError(error.message || 'Unable to load loan applications.'))
       .finally(() => setLoansLoading(false));
-  }, [active, token]);
+  }, [active, token, isCustomer]);
 
   useEffect(() => {
-    if (active !== 'Overview' || !token) return;
+    if (isCustomer || active !== 'Overview' || !token) return;
     let cancelled = false;
     setDashboardLoading(true);
     setDashboardError('');
@@ -193,7 +245,7 @@ function App() {
         if (!cancelled) setDashboardLoading(false);
       });
     return () => { cancelled = true; };
-  }, [active, token]);
+  }, [active, token, isCustomer]);
 
   useEffect(() => {
     if (active !== 'Decision History' || !token || !historyLoanId) return;
@@ -309,6 +361,9 @@ function App() {
             role: response.role
           });
 
+          const authenticatedRole = (response.role || '').toUpperCase();
+          setActive(authenticatedRole.includes('CUSTOMER') ? 'Customer Portal' : 'Overview');
+
           localStorage.setItem('loanengine_email', response.email);
           localStorage.setItem('loanengine_role', response.role);
         }}
@@ -353,59 +408,77 @@ function App() {
         </div>
 
         <nav>
-          {nav.map(({ label, icon: Icon }) => (
-            <button
-              key={label}
-              className={`nav-item ${active === label ? 'active' : ''}`}
-              onClick={() => {
-                setActive(label);
-                setMobile(false);
-              }}
-            >
-              <Icon size={18} />
+          {isCustomer ? (
+              <button
+                  className={`nav-item ${active === 'Customer Portal' ? 'active' : ''}`}
+                  onClick={() => {
+                    setActive('Customer Portal');
+                    setMobile(false);
+                  }}
+              >
+                <LayoutDashboard size={18} />
+                <span>Customer Portal</span>
+              </button>
+          ) : (
+              nav.map(({ label, icon: Icon }) => (
+                  <button
+                      key={label}
+                      className={`nav-item ${active === label ? 'active' : ''}`}
+                      onClick={() => {
+                        setActive(label);
+                        setMobile(false);
+                      }}
+                  >
+                    <Icon size={18} />
+                    <span>{label}</span>
 
-              <span>{label}</span>
-
-              {label === 'Eligibility Decisions' && (
-                <span className="nav-dot" />
-              )}
-            </button>
-          ))}
+                    {label === 'Eligibility Decisions' && (
+                        <span className="nav-dot" />
+                    )}
+                  </button>
+              ))
+          )}
         </nav>
 
         <div className="sidebar-bottom">
 
-          <button
-            className={`nav-item ${active === 'Settings' ? 'active' : ''}`}
-            onClick={() => {
-              setActive('Settings');
-              setMobile(false);
-            }}
-          >
-            <Settings size={18} />
-            <span>Settings</span>
-          </button>
+          {!isCustomer && (
+              <>
+                <button
+                    className={`nav-item ${active === 'Settings' ? 'active' : ''}`}
+                    onClick={() => {
+                      setActive('Settings');
+                      setMobile(false);
+                    }}
+                >
+                  <Settings size={18} />
+                  <span>Settings</span>
+                </button>
 
-          <div className="help-card">
-            <div className="help-icon">
-              <Sparkles size={17} />
-            </div>
+                <div className="help-card">
+                  <div className="help-icon">
+                    <Sparkles size={17} />
+                  </div>
 
-            <b>Decision intelligence</b>
+                  <b>Decision intelligence</b>
 
-            <p>
-              Transparent, explainable lending decisions.
-            </p>
+                  <p>
+                    Transparent, explainable lending decisions.
+                  </p>
 
-            <button>
-              Explore engine
-              <ArrowUpRight size={14} />
-            </button>
-          </div>
+                  <button>
+                    Explore engine
+                    <ArrowUpRight size={14} />
+                  </button>
+                </div>
+              </>
+          )}
 
           <div className="profile">
             <div className="avatar avatar-admin">
-              AD
+              {user.email
+                  ? user.email.substring(0, 2).toUpperCase()
+                  : 'U'}
             </div>
 
             <div className="profile-info">
@@ -474,8 +547,8 @@ function App() {
 
               <h1>
                 {active === 'Overview'
-                  ? 'Good morning, Admin'
-                  : active}
+                    ? `Good morning, ${user?.email?.split('@')[0] || 'User'}`
+                    : active}
               </h1>
 
               <p>
@@ -485,17 +558,94 @@ function App() {
               </p>
             </div>
 
-            <button
-              className="primary-button"
-              onClick={() => { setActive('Loan Applications'); setShowApplicationForm(true); setApplicationFormError(''); setApplicationFormSuccess(''); }}
-            >
-              <Plus size={17} />
-              New application
-            </button>
+            {!isCustomer && (
+                <button
+                    className="primary-button"
+                    onClick={() => {
+                      setActive('Loan Applications');
+                      setShowApplicationForm(true);
+                      setApplicationFormError('');
+                      setApplicationFormSuccess('');
+                    }}
+                >
+                  <Plus size={17} />
+                  New application
+                </button>
+            )}
 
           </div>
 
-          {active === 'Overview' ? (
+          {active === 'Customer Portal' ? (
+            <section className="customer-portal">
+              <div className="portal-welcome panel">
+                <div>
+                  <span className="portal-kicker">CUSTOMER SELF-SERVICE</span>
+                  <h2>Welcome to your loan dashboard</h2>
+                  <p>Apply for a loan and track the status of applications submitted using your account.</p>
+                </div>
+                <button className="primary-button" onClick={() => {
+                  setCustomerFormOpen(value => !value);
+                  setCustomerFormError('');
+                  setCustomerFormSuccess('');
+                }}>
+                  <Plus size={17} /> {customerFormOpen ? 'Close form' : 'Apply for a loan'}
+                </button>
+              </div>
+
+              {customerFormSuccess && <div className="portal-message success">{customerFormSuccess}</div>}
+              {customerFormError && <div className="portal-message error">{customerFormError}</div>}
+
+              {customerFormOpen && (
+                <form className="panel customer-application-form" onSubmit={submitCustomerApplication}>
+                  <div className="panel-header">
+                    <div><h3>New loan application</h3><p>Tell us about the loan you need.</p></div>
+                  </div>
+                  <div className="portal-form-grid">
+                    <label>Loan amount (₹)
+                      <input type="number" min="1" step="0.01" value={customerForm.loanAmount} onChange={e => setCustomerForm({...customerForm, loanAmount:e.target.value})} required />
+                    </label>
+                    <label>Annual interest rate (%)
+                      <input type="number" min="0" step="0.01" value={customerForm.interestRate} onChange={e => setCustomerForm({...customerForm, interestRate:e.target.value})} required />
+                    </label>
+                    <label>Tenure (months)
+                      <input type="number" min="1" step="1" value={customerForm.tenureMonths} onChange={e => setCustomerForm({...customerForm, tenureMonths:e.target.value})} required />
+                    </label>
+                    <label>Loan purpose
+                      <input type="text" maxLength="255" value={customerForm.loanPurpose} onChange={e => setCustomerForm({...customerForm, loanPurpose:e.target.value})} placeholder="e.g. Home renovation" required />
+                    </label>
+                  </div>
+                  <div className="portal-form-actions">
+                    <button type="button" className="secondary-button" onClick={() => setCustomerFormOpen(false)}>Cancel</button>
+                    <button type="submit" className="primary-button" disabled={customerSubmitting}>{customerSubmitting ? 'Submitting…' : 'Submit application'}</button>
+                  </div>
+                </form>
+              )}
+
+              <div className="panel portal-applications">
+                <div className="panel-header">
+                  <div><h3>My loan applications</h3><p>Applications associated with your authenticated account</p></div>
+                  <span className="status approved">{myApplications.length} total</span>
+                </div>
+                {myApplicationsLoading ? <div className="portal-empty">Loading your applications…</div>
+                  : myApplicationsError ? <div className="portal-message error">{myApplicationsError}</div>
+                  : myApplications.length === 0 ? <div className="portal-empty"><FileText size={30}/><b>No applications yet</b><span>Start by submitting your first loan application.</span></div>
+                  : <div className="portal-application-list">
+                    {myApplications.slice().sort((a,b) => new Date(b.createdAt || 0)-new Date(a.createdAt || 0)).map(application => (
+                      <article className="portal-application-card" key={application.id}>
+                        <div className="portal-application-main">
+                          <div className="portal-application-icon"><FileText size={19}/></div>
+                          <div><b>Application #{application.id}</b><span>{application.loanPurpose || 'Loan application'} · {application.createdAt ? new Date(application.createdAt).toLocaleDateString('en-IN') : 'Date unavailable'}</span></div>
+                        </div>
+                        <div className="portal-application-amount">₹{Number(application.loanAmount || 0).toLocaleString('en-IN')}</div>
+                        <Status status={(application.status || 'PENDING').replaceAll('_',' ')} />
+                        <div className="portal-application-meta">{application.tenureMonths} months · {application.interestRate}% interest</div>
+                      </article>
+                    ))}
+                  </div>}
+              </div>
+              <p className="portal-disclaimer">Demo environment · Loan application status is subject to review. Illustrative data only.</p>
+            </section>
+          ) : active === 'Overview' ? (
 
             <>
 
@@ -720,8 +870,19 @@ function App() {
                       </select>
                     </label>
                     <label style={{ display: 'grid', gap: '7px' }}>Loan amount (₹)
-                      <input required type="number" min="1" step="1000" value={applicationForm.loanAmount} onChange={e => setApplicationForm(prev => ({ ...prev, loanAmount: e.target.value }))} placeholder="500000" style={{ padding: '11px', borderRadius: '8px', border: '1px solid #dbe2ee' }} />
-                    </label>
+                     <input
+  required
+  type="text"
+  inputMode="numeric"
+  pattern="[0-9]+"
+  value={applicationForm.loanAmount}
+  onChange={e => setApplicationForm(prev => ({
+    ...prev,
+    loanAmount: e.target.value.replace(/\D/g, '')
+  }))}
+  placeholder="500000"
+  style={{ padding: '11px', borderRadius: '8px', border: '1px solid #dbe2ee', width: '100%', boxSizing: 'border-box' }}
+/>      </label>
                     <label style={{ display: 'grid', gap: '7px' }}>Interest rate (%)
                       <input required type="number" min="0.01" max="100" step="0.01" value={applicationForm.interestRate} onChange={e => setApplicationForm(prev => ({ ...prev, interestRate: e.target.value }))} style={{ padding: '11px', borderRadius: '8px', border: '1px solid #dbe2ee' }} />
                     </label>
@@ -981,7 +1142,7 @@ function App() {
                 </div>
               </div>
               <div style={{ padding: '0 20px 20px' }}>
-                <button className="secondary-button" onClick={() => setActive('Overview')}>Back to overview</button>
+                <button className="secondary-button" onClick={() => setActive(isCustomer ? 'Customer Portal' : 'Overview')}>Back to overview</button>
               </div>
             </section>
           ) : (
@@ -990,7 +1151,7 @@ function App() {
               <h2>{active}</h2>
               <p>This workspace is designed. Next, we'll connect it to your existing Spring Boot APIs and make each action functional.</p>
               <div className="placeholder-actions">
-                <button className="primary-button" onClick={() => setActive('Overview')}>Back to overview</button>
+                <button className="primary-button" onClick={() => setActive(isCustomer ? 'Customer Portal' : 'Overview')}>Back to overview</button>
                 <button className="secondary-button">API integration next</button>
               </div>
             </section>

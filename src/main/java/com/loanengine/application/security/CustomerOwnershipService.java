@@ -40,6 +40,27 @@ public class CustomerOwnershipService {
                 .isPresent();
     }
 
+/**
+ * Returns the Customer entity belonging to the authenticated user.
+ */
+public Customer getCurrentCustomer() {
+
+    String authenticatedEmail = getAuthenticatedEmail();
+
+    if (authenticatedEmail == null) {
+        throw new org.springframework.security.access.AccessDeniedException(
+                "Authenticated customer could not be identified."
+        );
+    }
+
+    return customerRepository.findByEmail(authenticatedEmail)
+            .orElseThrow(() ->
+                    new org.springframework.security.access.AccessDeniedException(
+                            "No customer profile found for the authenticated user."
+                    )
+            );
+}
+
     /**
      * Checks whether the authenticated user owns the specified loan application.
      */

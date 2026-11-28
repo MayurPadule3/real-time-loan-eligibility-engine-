@@ -57,6 +57,11 @@ export const loanApi = {
     method: 'POST',
     body: JSON.stringify(application),
   }),
+  getMyApplications: () => apiRequest('/loan-applications/my'),
+  createMyApplication: (application) => apiRequest('/loan-applications/my', {
+    method: 'POST',
+    body: JSON.stringify(application),
+  }),
   evaluate: (id) => apiRequest(`/loan-eligibility/${id}/evaluate`, { method: 'POST' }),
   history: (id) => apiRequest(`/loan-eligibility/loan-applications/${id}/history`),
 };
