@@ -1,9 +1,7 @@
-
 package com.loanengine.application.entity;
 
 import jakarta.persistence.*;
 import jakarta.validation.constraints.Email;
-import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.Size;
 
 import java.time.LocalDate;
@@ -25,25 +23,29 @@ public class Customer {
     @GeneratedValue(strategy = GenerationType.IDENTITY)
     private Long id;
 
-    @NotBlank
+    /*
+     * Personal details are optional during account registration.
+     * Customer can complete these details later.
+     */
     @Size(max = 100)
-    @Column(nullable = false, length = 100)
+    @Column(length = 100)
     private String firstName;
 
-    @NotBlank
     @Size(max = 100)
-    @Column(nullable = false, length = 100)
+    @Column(length = 100)
     private String lastName;
 
-    @NotBlank
+    /*
+     * Email is mandatory because it links Customer
+     * with the authenticated User account.
+     */
     @Email
     @Size(max = 254)
     @Column(nullable = false, length = 254)
     private String email;
 
-    @NotBlank
     @Size(max = 20)
-    @Column(nullable = false, length = 20)
+    @Column(length = 20)
     private String phoneNumber;
 
     private LocalDate dateOfBirth;
@@ -53,11 +55,17 @@ public class Customer {
 
     private LocalDateTime updatedAt;
 
-    // Required by JPA
+    /**
+     * Required by JPA.
+     */
     protected Customer() {
     }
 
-    // Constructor for creating a complete customer
+    /**
+     * Constructor for creating a customer profile.
+     *
+     * Personal details may be null for newly registered customers.
+     */
     public Customer(
             String firstName,
             String lastName,
@@ -74,17 +82,22 @@ public class Customer {
 
     @PrePersist
     protected void onCreate() {
+
         LocalDateTime now = LocalDateTime.now();
+
         this.createdAt = now;
         this.updatedAt = now;
     }
 
     @PreUpdate
     protected void onUpdate() {
+
         this.updatedAt = LocalDateTime.now();
     }
 
-    // Getters and setters
+    // =========================
+    // Getters
+    // =========================
 
     public Long getId() {
         return id;
@@ -94,40 +107,20 @@ public class Customer {
         return firstName;
     }
 
-    public void setFirstName(String firstName) {
-        this.firstName = firstName;
-    }
-
     public String getLastName() {
         return lastName;
-    }
-
-    public void setLastName(String lastName) {
-        this.lastName = lastName;
     }
 
     public String getEmail() {
         return email;
     }
 
-    public void setEmail(String email) {
-        this.email = email;
-    }
-
     public String getPhoneNumber() {
         return phoneNumber;
     }
 
-    public void setPhoneNumber(String phoneNumber) {
-        this.phoneNumber = phoneNumber;
-    }
-
     public LocalDate getDateOfBirth() {
         return dateOfBirth;
-    }
-
-    public void setDateOfBirth(LocalDate dateOfBirth) {
-        this.dateOfBirth = dateOfBirth;
     }
 
     public LocalDateTime getCreatedAt() {
@@ -136,5 +129,29 @@ public class Customer {
 
     public LocalDateTime getUpdatedAt() {
         return updatedAt;
+    }
+
+    // =========================
+    // Setters
+    // =========================
+
+    public void setFirstName(String firstName) {
+        this.firstName = firstName;
+    }
+
+    public void setLastName(String lastName) {
+        this.lastName = lastName;
+    }
+
+    public void setEmail(String email) {
+        this.email = email;
+    }
+
+    public void setPhoneNumber(String phoneNumber) {
+        this.phoneNumber = phoneNumber;
+    }
+
+    public void setDateOfBirth(LocalDate dateOfBirth) {
+        this.dateOfBirth = dateOfBirth;
     }
 }

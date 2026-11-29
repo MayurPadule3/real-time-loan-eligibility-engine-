@@ -5,9 +5,11 @@ import com.loanengine.application.entity.LoanApplication;
 import com.loanengine.application.repository.CustomerRepository;
 import com.loanengine.application.repository.LoanApplicationRepository;
 
+import org.springframework.security.access.AccessDeniedException;
 import org.springframework.security.core.Authentication;
 import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
 
 @Service("customerOwnershipService")
 public class CustomerOwnershipService {
@@ -24,7 +26,8 @@ public class CustomerOwnershipService {
     }
 
     /**
-     * Checks whether the authenticated user owns the specified customer ID.
+     * Checks whether the authenticated user owns
+     * the specified customer ID.
      */
     public boolean isCurrentCustomer(Long customerId) {
 
@@ -40,29 +43,45 @@ public class CustomerOwnershipService {
                 .isPresent();
     }
 
-/**
- * Returns the Customer entity belonging to the authenticated user.
- */
-public Customer getCurrentCustomer() {
+    /**
+     * Returns the Customer profile belonging to the authenticated user.
+     *
+     * If the profile does not exist, it is automatically created
+     * using the authenticated user's email.
+     *
+     * This supports older accounts that were registered before
+     * automatic Customer profile creation was implemented.
+     */
+    @Transactional
+    public Customer getCurrentCustomer() {
 
-    String authenticatedEmail = getAuthenticatedEmail();
+        String authenticatedEmail = getAuthenticatedEmail();
 
-    if (authenticatedEmail == null) {
-        throw new org.springframework.security.access.AccessDeniedException(
-                "Authenticated customer could not be identified."
-        );
+        if (authenticatedEmail == null) {
+
+            throw new AccessDeniedException(
+                    "Authenticated customer could not be identified."
+            );
+        }
+
+        return customerRepository.findByEmail(authenticatedEmail)
+                .orElseGet(() -> {
+
+                    Customer customer = new Customer(
+                            null,
+                            null,
+                            authenticatedEmail,
+                            null,
+                            null
+                    );
+
+                    return customerRepository.save(customer);
+                });
     }
 
-    return customerRepository.findByEmail(authenticatedEmail)
-            .orElseThrow(() ->
-                    new org.springframework.security.access.AccessDeniedException(
-                            "No customer profile found for the authenticated user."
-                    )
-            );
-}
-
     /**
-     * Checks whether the authenticated user owns the specified loan application.
+     * Checks whether the authenticated user owns
+     * the specified loan application.
      */
     public boolean ownsLoanApplication(Long loanApplicationId) {
 
@@ -80,7 +99,7 @@ public Customer getCurrentCustomer() {
     }
 
     /**
-     * Returns the authenticated user's email from the SecurityContext.
+     * Gets the authenticated user's email from SecurityContext.
      */
     private String getAuthenticatedEmail() {
 
@@ -90,9 +109,16 @@ public Customer getCurrentCustomer() {
         if (authentication == null
                 || !authentication.isAuthenticated()
                 || authentication.getPrincipal() == null) {
+
             return null;
         }
 
-        return authentication.getName();
+        String email = authentication.getName();
+
+        if (email == null || email.isBlank()) {
+            return null;
+        }
+
+        return email.trim().toLowerCase();
     }
 }
