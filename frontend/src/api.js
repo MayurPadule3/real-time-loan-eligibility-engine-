@@ -37,17 +37,15 @@ export const authApi = {
     method: 'POST',
     body: JSON.stringify({ email, password }),
   }),
-  register: (email, password) => apiRequest('/auth/register', {
+  register: (email, password, role = 'CUSTOMER', officerRegistrationCode) => apiRequest('/auth/register', {
     method: 'POST',
-    body: JSON.stringify({ email, password }),
+    body: JSON.stringify({ email, password, role, ...(officerRegistrationCode ? { officerRegistrationCode } : {}) }),
   }),
 };
 
 export const customerApi = {
   getAll: () => apiRequest('/customers'),
   getById: (id) => apiRequest(`/customers/${id}`),
-  getMyProfile: () => apiRequest(`/customers/my`),
-  createMyProfile: (profile) => apiRequest(`/customers/my`, { method: 'POST', body: JSON.stringify(profile) }),
   create: (customer) => apiRequest('/customers', {
     method: 'POST',
     body: JSON.stringify(customer),
@@ -72,5 +70,9 @@ export const loanApi = {
 
 export const creditApi = {
   getLatestProfile: (customerId) => apiRequest(`/credit-profiles/customer/${customerId}/latest`),
+  createProfile: (profile) => apiRequest('/credit-profiles', {
+    method: 'POST',
+    body: JSON.stringify(profile),
+  }),
   score: (customerId) => apiRequest(`/credit-scores/customer/${customerId}`, { method: 'POST' }),
 };
