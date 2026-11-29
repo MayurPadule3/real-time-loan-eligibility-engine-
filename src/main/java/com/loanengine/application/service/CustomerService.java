@@ -20,6 +20,10 @@ public class CustomerService {
         this.customerRepository = customerRepository;
     }
 
+    public Customer findCustomerByEmail(String email) {
+        return customerRepository.findByEmail(email).orElse(null);
+    }
+
     public Customer createCustomer(Customer customer) {
 
         if (customerRepository.existsByEmail(customer.getEmail())) {

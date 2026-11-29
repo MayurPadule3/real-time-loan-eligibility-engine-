@@ -46,6 +46,8 @@ export const authApi = {
 export const customerApi = {
   getAll: () => apiRequest('/customers'),
   getById: (id) => apiRequest(`/customers/${id}`),
+  getMyProfile: () => apiRequest(`/customers/my`),
+  createMyProfile: (profile) => apiRequest(`/customers/my`, { method: 'POST', body: JSON.stringify(profile) }),
   create: (customer) => apiRequest('/customers', {
     method: 'POST',
     body: JSON.stringify(customer),

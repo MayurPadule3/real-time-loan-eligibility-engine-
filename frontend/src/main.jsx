@@ -118,7 +118,7 @@ function App() {
   const [myApplicationsLoading, setMyApplicationsLoading] = useState(false);
   const [myApplicationsError, setMyApplicationsError] = useState('');
   const [customerFormOpen, setCustomerFormOpen] = useState(false);
-  const [customerForm, setCustomerForm] = useState({ loanAmount: '', interestRate: '10.5', tenureMonths: '36', loanPurpose: '' });
+  const [customerForm, setCustomerForm] = useState({ firstName: '', lastName: '', phoneNumber: '', dateOfBirth: '', loanAmount: '', interestRate: '10.5', tenureMonths: '36', loanPurpose: '' });
   const [customerSubmitting, setCustomerSubmitting] = useState(false);
   const [customerFormError, setCustomerFormError] = useState('');
   const [customerFormSuccess, setCustomerFormSuccess] = useState('');
@@ -140,6 +140,12 @@ function App() {
     setCustomerFormSuccess('');
     setCustomerSubmitting(true);
     try {
+      await customerApi.createMyProfile({
+        firstName: customerForm.firstName.trim(),
+        lastName: customerForm.lastName.trim(),
+        phoneNumber: customerForm.phoneNumber.trim(),
+        dateOfBirth: customerForm.dateOfBirth || null,
+      });
       const payload = {
         loanAmount: Number(customerForm.loanAmount),
         interestRate: Number(customerForm.interestRate),
@@ -148,10 +154,14 @@ function App() {
       };
       await loanApi.createMyApplication(payload);
       setCustomerFormSuccess('Your loan application was submitted successfully.');
-      setCustomerForm({ loanAmount: '', interestRate: '10.5', tenureMonths: '36', loanPurpose: '' });
+      setCustomerForm({ firstName: '', lastName: '', phoneNumber: '', dateOfBirth: '', loanAmount: '', interestRate: '10.5', tenureMonths: '36', loanPurpose: '' });
       setCustomerFormOpen(false);
-      const data = await loanApi.getMyApplications();
-      setMyApplications(Array.isArray(data) ? data : []);
+      try {
+        const data = await loanApi.getMyApplications();
+        setMyApplications(Array.isArray(data) ? data : []);
+      } catch (refreshError) {
+        setMyApplicationsError(refreshError.message || 'Application submitted; list refresh failed.');
+      }
     } catch (error) {
       setCustomerFormError(error.message || 'Unable to submit your application.');
     } finally {
@@ -289,10 +299,14 @@ function App() {
       await loanApi.create(payload);
       setApplicationFormSuccess('Loan application created successfully.');
       setApplicationForm({ customerId: '', loanAmount: '', interestRate: '10.5', tenureMonths: '36', purpose: '' });
-      // Refresh the live application list and customer names.
-      const [loanData, customerData] = await Promise.all([loanApi.getAll(), customerApi.getAll()]);
-      setLoanApplications(Array.isArray(loanData) ? loanData : []);
-      setCustomers(Array.isArray(customerData) ? customerData : []);
+      // Submission success is independent of dashboard refresh failures.
+      try {
+        const [loanData, customerData] = await Promise.all([loanApi.getAll(), customerApi.getAll()]);
+        setLoanApplications(Array.isArray(loanData) ? loanData : []);
+        setCustomers(Array.isArray(customerData) ? customerData : []);
+      } catch (refreshError) {
+        setLoansError(refreshError.message || 'Application created; dashboard refresh failed.');
+      }
     } catch (error) {
       setApplicationFormError(error.message || 'Unable to create loan application.');
     } finally {
@@ -601,6 +615,18 @@ function App() {
                     <div><h3>New loan application</h3><p>Tell us about the loan you need.</p></div>
                   </div>
                   <div className="portal-form-grid">
+                    <label>First name
+                      <input type="text" maxLength="100" value={customerForm.firstName} onChange={e => setCustomerForm({...customerForm, firstName:e.target.value})} required />
+                    </label>
+                    <label>Last name
+                      <input type="text" maxLength="100" value={customerForm.lastName} onChange={e => setCustomerForm({...customerForm, lastName:e.target.value})} required />
+                    </label>
+                    <label>Phone number
+                      <input type="tel" maxLength="20" value={customerForm.phoneNumber} onChange={e => setCustomerForm({...customerForm, phoneNumber:e.target.value})} required />
+                    </label>
+                    <label>Date of birth
+                      <input type="date" value={customerForm.dateOfBirth} onChange={e => setCustomerForm({...customerForm, dateOfBirth:e.target.value})} />
+                    </label>
                     <label>Loan amount (₹)
                       <input type="number" min="1" step="0.01" value={customerForm.loanAmount} onChange={e => setCustomerForm({...customerForm, loanAmount:e.target.value})} required />
                     </label>

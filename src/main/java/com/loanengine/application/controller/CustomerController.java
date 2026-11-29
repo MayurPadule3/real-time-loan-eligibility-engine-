@@ -29,6 +29,53 @@ public class CustomerController {
         this.cachedCustomerService = cachedCustomerService;
     }
 
+
+    // Create or retrieve the authenticated customer's own profile.
+    @PostMapping("/my")
+    @PreAuthorize("hasRole('CUSTOMER')")
+    @ResponseStatus(HttpStatus.CREATED)
+    public CustomerResponse createMyCustomerProfile(
+            @Valid @RequestBody CustomerRequest request) {
+
+        org.springframework.security.core.Authentication authentication =
+                org.springframework.security.core.context.SecurityContextHolder
+                        .getContext().getAuthentication();
+        String authenticatedEmail = authentication == null ? null : authentication.getName();
+        if (authenticatedEmail == null || authenticatedEmail.isBlank()) {
+            throw new org.springframework.security.access.AccessDeniedException(
+                    "Authenticated customer could not be identified.");
+        }
+
+        Customer existing = customerService.findCustomerByEmail(authenticatedEmail);
+        if (existing != null) {
+            return mapToResponse(existing);
+        }
+
+        Customer customer = new Customer(
+                request.getFirstName(),
+                request.getLastName(),
+                authenticatedEmail,
+                request.getPhoneNumber(),
+                request.getDateOfBirth()
+        );
+        return mapToResponse(customerService.createCustomer(customer));
+    }
+
+    @GetMapping("/my")
+    @PreAuthorize("hasRole('CUSTOMER')")
+    public CustomerResponse getMyCustomerProfile() {
+        org.springframework.security.core.Authentication authentication =
+                org.springframework.security.core.context.SecurityContextHolder
+                        .getContext().getAuthentication();
+        String email = authentication == null ? null : authentication.getName();
+        Customer customer = customerService.findCustomerByEmail(email);
+        if (customer == null) {
+            throw new org.springframework.security.access.AccessDeniedException(
+                    "No customer profile found for the authenticated user.");
+        }
+        return mapToResponse(customer);
+    }
+
     // Create customer
     @PostMapping
     @ResponseStatus(HttpStatus.CREATED)

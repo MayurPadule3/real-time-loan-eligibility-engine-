@@ -37,7 +37,8 @@ public class LoanApplicationEventProducer {
 
         String key = event.loanApplicationId().toString();
 
-        kafkaTemplate.send(TOPIC, key, event)
+        try {
+            kafkaTemplate.send(TOPIC, key, event)
                 .whenComplete((result, exception) -> {
                     if (exception != null) {
                         log.error(
@@ -54,5 +55,9 @@ public class LoanApplicationEventProducer {
                         );
                     }
                 });
+        } catch (RuntimeException exception) {
+            log.error("Kafka publish failed; loan application submission will continue. Application ID: {}",
+                    event.loanApplicationId(), exception);
+        }
     }
 }
