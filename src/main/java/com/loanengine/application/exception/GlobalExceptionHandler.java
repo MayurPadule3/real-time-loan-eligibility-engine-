@@ -104,6 +104,20 @@ public class GlobalExceptionHandler {
     }
 
     // =====================================================
+    // 400 - Invalid Registration Request
+    // =====================================================
+
+    @ExceptionHandler(InvalidRegistrationException.class)
+    public ProblemDetail handleInvalidRegistration(InvalidRegistrationException exception) {
+        ProblemDetail problemDetail = ProblemDetail.forStatusAndDetail(
+                HttpStatus.BAD_REQUEST,
+                exception.getMessage()
+        );
+        problemDetail.setTitle("Registration Failed");
+        return problemDetail;
+    }
+
+    // =====================================================
     // 409 - Email Already Registered
     // =====================================================
 
