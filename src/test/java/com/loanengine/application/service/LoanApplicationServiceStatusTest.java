@@ -69,28 +69,21 @@ class LoanApplicationServiceStatusTest {
     }
 
     @Test
-    void shouldUpdatePendingToUnderReview() {
+    void shouldRejectPendingToUnderReviewThroughStatusEndpoint() {
 
         LoanApplicationStatusUpdateRequest request =
                 new LoanApplicationStatusUpdateRequest();
-
         request.setStatus(LoanStatus.UNDER_REVIEW);
 
         when(loanApplicationRepository.findById(1L))
                 .thenReturn(Optional.of(loanApplication));
 
-        when(loanApplicationRepository.save(loanApplication))
-                .thenReturn(loanApplication);
-
-        assertDoesNotThrow(() ->
-                loanApplicationService.updateLoanApplicationStatus(
-                        1L,
-                        request
-                )
+        assertThrows(InvalidLoanStatusTransitionException.class, () ->
+                loanApplicationService.updateLoanApplicationStatus(1L, request)
         );
 
-        verify(loanApplication).setStatus(LoanStatus.UNDER_REVIEW);
-        verify(loanApplicationRepository).save(loanApplication);
+        verify(loanApplication, never()).setStatus(LoanStatus.UNDER_REVIEW);
+        verify(loanApplicationRepository, never()).save(loanApplication);
     }
 
     @Test

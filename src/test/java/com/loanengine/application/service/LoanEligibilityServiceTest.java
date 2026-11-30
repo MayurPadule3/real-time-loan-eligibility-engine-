@@ -10,6 +10,8 @@ import com.loanengine.application.exception.ResourceNotFoundException;
 
 import com.loanengine.application.repository.LoanApplicationRepository;
 import com.loanengine.application.repository.EligibilityDecisionRepository;
+import com.loanengine.application.review.entity.LoanReviewAction;
+import com.loanengine.application.review.repository.LoanApplicationReviewRepository;
 
 import com.loanengine.application.scoring.CreditScoreResult;
 import com.loanengine.application.scoring.CreditRiskCategory;
@@ -56,6 +58,9 @@ class LoanEligibilityServiceTest {
 
     @Mock
     private LoanApplicationStatusWorkflow statusWorkflow;
+
+    @Mock
+    private LoanApplicationReviewRepository loanApplicationReviewRepository;
 
     @InjectMocks
     private LoanEligibilityService loanEligibilityService;
@@ -456,6 +461,22 @@ class LoanEligibilityServiceTest {
                 "1.0",
                 savedDecision.getRuleVersion()
         );
+    }
+
+    @Test
+    void shouldBlockAutomatedEvaluationAfterHumanReviewHasStarted() {
+        when(loanApplicationRepository.findById(loanApplicationId))
+                .thenReturn(Optional.of(loanApplication));
+        when(loanApplication.getStatus()).thenReturn(LoanStatus.UNDER_REVIEW);
+        when(loanApplicationReviewRepository.existsByLoanApplicationIdAndAction(
+                loanApplicationId, LoanReviewAction.START_REVIEW))
+                .thenReturn(true);
+
+        assertThrows(InvalidLoanStatusTransitionException.class,
+                () -> loanEligibilityService.evaluateLoanEligibility(loanApplicationId));
+
+        verifyNoInteractions(creditProfileService, creditScoringService, eligibilityRuleEvaluator);
+        verify(eligibilityDecisionRepository, never()).save(any());
     }
 
     @Test

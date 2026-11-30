@@ -66,6 +66,10 @@ export const loanApi = {
   }),
   evaluate: (id) => apiRequest(`/loan-eligibility/${id}/evaluate`, { method: 'POST' }),
   history: (id) => apiRequest(`/loan-eligibility/loan-applications/${id}/history`),
+  submitReview: (id, action, notes) => apiRequest(`/loan-applications/${id}/reviews`, {
+    method: 'POST', body: JSON.stringify({ action, notes }),
+  }),
+  reviewHistory: (id) => apiRequest(`/loan-applications/${id}/reviews`),
 };
 
 export const creditApi = {

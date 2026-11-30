@@ -18,6 +18,8 @@ import com.loanengine.application.entity.LoanStatus;
 import com.loanengine.application.exception.ResourceNotFoundException;
 import com.loanengine.application.repository.LoanApplicationRepository;
 import com.loanengine.application.repository.EligibilityDecisionRepository;
+import com.loanengine.application.review.entity.LoanReviewAction;
+import com.loanengine.application.review.repository.LoanApplicationReviewRepository;
 
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -33,6 +35,7 @@ public class LoanEligibilityService {
     private final EligibilityRuleEvaluator eligibilityRuleEvaluator;
     private final EligibilityDecisionRepository eligibilityDecisionRepository;
     private final LoanApplicationStatusWorkflow statusWorkflow;
+    private final LoanApplicationReviewRepository loanApplicationReviewRepository;
 
     public LoanEligibilityService(
             LoanApplicationRepository loanApplicationRepository,
@@ -40,7 +43,8 @@ public class LoanEligibilityService {
             CreditScoringService creditScoringService,
             EligibilityRuleEvaluator eligibilityRuleEvaluator,
             EligibilityDecisionRepository eligibilityDecisionRepository,
-            LoanApplicationStatusWorkflow statusWorkflow) {
+            LoanApplicationStatusWorkflow statusWorkflow,
+            LoanApplicationReviewRepository loanApplicationReviewRepository) {
 
         this.loanApplicationRepository = loanApplicationRepository;
         this.creditProfileService = creditProfileService;
@@ -48,6 +52,7 @@ public class LoanEligibilityService {
         this.eligibilityRuleEvaluator = eligibilityRuleEvaluator;
         this.eligibilityDecisionRepository = eligibilityDecisionRepository;
         this.statusWorkflow = statusWorkflow;
+        this.loanApplicationReviewRepository = loanApplicationReviewRepository;
     }
 
     /**
@@ -80,6 +85,17 @@ public class LoanEligibilityService {
 
         // Step 3: Validate application status.
         LoanStatus currentStatus = loanApplication.getStatus();
+
+        // Once an officer explicitly starts a human review, the automated
+        // eligibility engine must not finalize that application. The officer
+        // must complete the decision through the audited review workflow.
+        if (currentStatus == LoanStatus.UNDER_REVIEW
+                && loanApplicationReviewRepository.existsByLoanApplicationIdAndAction(
+                        loanApplicationId, LoanReviewAction.START_REVIEW)) {
+            throw new InvalidLoanStatusTransitionException(
+                    "Loan application is in human review and cannot be finalized by the automated eligibility engine."
+            );
+        }
 
         if (currentStatus != LoanStatus.PENDING
                 && currentStatus != LoanStatus.UNDER_REVIEW) {

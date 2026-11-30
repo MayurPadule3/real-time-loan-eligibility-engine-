@@ -13,7 +13,7 @@ public class LoanApplicationStatusWorkflow {
     private static final Map<LoanStatus, Set<LoanStatus>> ALLOWED_TRANSITIONS =
             Map.of(
                     LoanStatus.PENDING,
-                    Set.of(LoanStatus.UNDER_REVIEW, LoanStatus.CANCELLED),
+                    Set.of(LoanStatus.CANCELLED),
 
                     LoanStatus.UNDER_REVIEW,
                     Set.of(LoanStatus.CANCELLED),
@@ -31,8 +31,9 @@ public class LoanApplicationStatusWorkflow {
     /**
      * Validates transitions requested through the manual status API.
      *
-     * APPROVED and REJECTED are intentionally excluded because
-     * these statuses must be assigned by the eligibility engine.
+     * Review-related transitions are handled by LoanReviewService so
+     * they always include reviewer attribution and audit notes. Final
+     * automated eligibility decisions remain engine-owned.
      */
     public void validateTransition(
             LoanStatus currentStatus,

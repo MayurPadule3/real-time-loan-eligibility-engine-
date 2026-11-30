@@ -257,6 +257,50 @@ function App() {
     }
   }
 
+  async function submitHumanReview(application) {
+    const currentStatus = String(application.status || '').toUpperCase();
+    if (currentStatus !== 'PENDING' && currentStatus !== 'UNDER_REVIEW') return;
+    let chosenAction = 'START_REVIEW';
+    if (currentStatus === 'UNDER_REVIEW') {
+      const choice = window.prompt('Enter APPROVE or REJECT for this application:');
+      if (choice === null) return;
+      chosenAction = choice.trim().toUpperCase();
+      if (!['APPROVE', 'REJECT'].includes(chosenAction)) {
+        window.alert('Please enter exactly APPROVE or REJECT.');
+        return;
+      }
+    }
+    const notes = window.prompt(`Enter mandatory review notes (minimum 10 characters) for ${chosenAction.replaceAll('_', ' ')}:`);
+    if (notes === null) return;
+    if (notes.trim().length < 10) {
+      window.alert('Review notes must contain at least 10 characters.');
+      return;
+    }
+    try {
+      await loanApi.submitReview(application.id, chosenAction, notes.trim());
+      setLoanApplications(previous => previous.map(item => item.id === application.id
+        ? { ...item, status: chosenAction === 'START_REVIEW' ? 'UNDER_REVIEW' : chosenAction === 'APPROVE' ? 'APPROVED' : 'REJECTED' }
+        : item));
+      window.alert(`Review action ${chosenAction.replaceAll('_', ' ')} completed successfully.`);
+    } catch (error) {
+      window.alert(error.message || 'Unable to submit the review action.');
+    }
+  }
+
+  async function showReviewAudit(application) {
+    try {
+      const records = await loanApi.reviewHistory(application.id);
+      if (!records.length) {
+        window.alert('No human review audit records found for this application.');
+        return;
+      }
+      const summary = records.map(record => `${new Date(record.createdAt).toLocaleString()} | ${record.reviewerEmail} | ${record.action} | ${record.previousStatus} → ${record.newStatus}\nNotes: ${record.notes}`).join('\n\n');
+      window.alert(`Human Review Audit Trail — Application #${application.id}\n\n${summary}`);
+    } catch (error) {
+      window.alert(error.message || 'Unable to load review audit history.');
+    }
+  }
+
   async function generateCreditScore() {
     if (!scoringCustomerId) return;
     setScoringLoading(true);
@@ -1039,6 +1083,7 @@ function App() {
                         <th>Tenure</th>
                         <th>Status</th>
                         <th>Created</th>
+                        <th>Human review</th>
                       </tr>
                     </thead>
                     <tbody>
@@ -1063,6 +1108,14 @@ function App() {
                             <td>{application.tenureMonths} months</td>
                             <td><Status status={statusLabel.charAt(0) + statusLabel.slice(1).toLowerCase()} /></td>
                             <td className="date-cell">{application.createdAt ? new Date(application.createdAt).toLocaleDateString('en-IN') : '—'}</td>
+                            <td style={{ minWidth: '150px' }}>
+                              {['PENDING', 'UNDER_REVIEW'].includes(String(application.status || '').toUpperCase()) && (
+                                <button type="button" className="secondary-button" onClick={() => submitHumanReview(application)}>
+                                  {String(application.status).toUpperCase() === 'PENDING' ? 'Start review' : 'Decide'}
+                                </button>
+                              )}
+                              <button type="button" className="secondary-button" style={{ marginLeft: '6px' }} onClick={() => showReviewAudit(application)}>Audit</button>
+                            </td>
                           </tr>
                         );
                       })}

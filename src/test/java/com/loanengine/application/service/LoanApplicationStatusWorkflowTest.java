@@ -12,12 +12,9 @@ class LoanApplicationStatusWorkflowTest {
             new LoanApplicationStatusWorkflow();
 
     @Test
-    void shouldAllowPendingToUnderReview() {
-        assertDoesNotThrow(() ->
-                workflow.validateTransition(
-                        LoanStatus.PENDING,
-                        LoanStatus.UNDER_REVIEW
-                )
+    void shouldRejectPendingToUnderReviewWithoutAuditRecord() {
+        assertThrows(InvalidLoanStatusTransitionException.class, () ->
+                workflow.validateTransition(LoanStatus.PENDING, LoanStatus.UNDER_REVIEW)
         );
     }
 
