@@ -61,7 +61,11 @@ class AuthControllerTest {
                         .contentType("application/json")
                         .content("""
                                 {
+                                    "firstName": "Test",
+                                    "lastName": "Customer",
                                     "email": "customer@example.com",
+                                    "phoneNumber": "9876543210",
+                                    "dateOfBirth": "1998-08-20",
                                     "password": "Password123"
                                 }
                                 """))
@@ -100,7 +104,11 @@ class AuthControllerTest {
                         .contentType("application/json")
                         .content("""
                                 {
+                                    "firstName": "Test",
+                                    "lastName": "Customer",
                                     "email": "customer@example.com",
+                                    "phoneNumber": "9876543210",
+                                    "dateOfBirth": "1998-08-20",
                                     "password": "123"
                                 }
                                 """))
@@ -125,7 +133,11 @@ class AuthControllerTest {
                         .contentType("application/json")
                         .content("""
                                 {
+                                    "firstName": "Test",
+                                    "lastName": "Customer",
                                     "email": "customer@example.com",
+                                    "phoneNumber": "9876543210",
+                                    "dateOfBirth": "1998-08-20",
                                     "password": "Password123"
                                 }
                                 """))
@@ -161,7 +173,11 @@ class AuthControllerTest {
                         .contentType("application/json")
                         .content("""
                                 {
+                                    "firstName": "Test",
+                                    "lastName": "Customer",
                                     "email": "customer@example.com",
+                                    "phoneNumber": "9876543210",
+                                    "dateOfBirth": "1998-08-20",
                                     "password": "Password123"
                                 }
                                 """))

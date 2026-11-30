@@ -33,6 +33,17 @@ public class User {
     @Column(nullable = false)
     private String password;
 
+    @Column(length = 100)
+    private String firstName;
+
+    @Column(length = 100)
+    private String lastName;
+
+    @Column(length = 20)
+    private String phoneNumber;
+
+    private java.time.LocalDate dateOfBirth;
+
     @Enumerated(EnumType.STRING)
     @Column(nullable = false, length = 30)
     private Role role;
@@ -50,9 +61,17 @@ public class User {
     }
 
     public User(String email, String password, Role role) {
+        this(email, password, role, null, null, null, null);
+    }
+
+    public User(String email, String password, Role role, String firstName, String lastName, String phoneNumber, java.time.LocalDate dateOfBirth) {
         this.email = email;
         this.password = password;
         this.role = role;
+        this.firstName = firstName;
+        this.lastName = lastName;
+        this.phoneNumber = phoneNumber;
+        this.dateOfBirth = dateOfBirth;
         this.enabled = true;
     }
 
@@ -79,6 +98,11 @@ public class User {
     public void setEmail(String email) {
         this.email = email;
     }
+
+    public String getFirstName() { return firstName; }
+    public String getLastName() { return lastName; }
+    public String getPhoneNumber() { return phoneNumber; }
+    public java.time.LocalDate getDateOfBirth() { return dateOfBirth; }
 
     public String getPassword() {
         return password;

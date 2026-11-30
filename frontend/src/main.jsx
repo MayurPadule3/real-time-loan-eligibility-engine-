@@ -1330,6 +1330,11 @@ function AuthScreen({ onAuthenticated }) {
   const [notice, setNotice] = useState('');
   const [registrationRole, setRegistrationRole] = useState('CUSTOMER');
   const [officerRegistrationCode, setOfficerRegistrationCode] = useState('');
+  const [firstName, setFirstName] = useState('');
+  const [lastName, setLastName] = useState('');
+  const [phoneNumber, setPhoneNumber] = useState('');
+  const [dateOfBirth, setDateOfBirth] = useState('');
+  const [confirmPassword, setConfirmPassword] = useState('');
 
   async function submit(e) {
     e.preventDefault();
@@ -1342,7 +1347,8 @@ function AuthScreen({ onAuthenticated }) {
 
       if (mode === 'register') {
 
-        await authApi.register(email, password, registrationRole, registrationRole === 'LOAN_OFFICER' ? officerRegistrationCode : undefined);
+        if (password !== confirmPassword) throw new Error('Passwords do not match.');
+        await authApi.register({ firstName, lastName, email, phoneNumber, dateOfBirth, password, role: registrationRole, ...(registrationRole === 'LOAN_OFFICER' ? { officerRegistrationCode } : {}) });
 
         setNotice(
           'Registration successful. You can now sign in.'
@@ -1411,6 +1417,14 @@ function AuthScreen({ onAuthenticated }) {
 
           {mode === 'register' && (
             <>
+              <label>First name</label>
+              <input value={firstName} onChange={e => setFirstName(e.target.value)} autoComplete="given-name" maxLength={100} placeholder="First name" required />
+              <label>Last name</label>
+              <input value={lastName} onChange={e => setLastName(e.target.value)} autoComplete="family-name" maxLength={100} placeholder="Last name" required />
+              <label>Mobile number</label>
+              <input type="tel" value={phoneNumber} onChange={e => setPhoneNumber(e.target.value)} autoComplete="tel" pattern="[+]?[0-9]{10,15}" placeholder="10–15 digits" required />
+              <label>Date of birth</label>
+              <input type="date" value={dateOfBirth} onChange={e => setDateOfBirth(e.target.value)} max={new Date().toISOString().slice(0,10)} required />
               <label>Account type</label>
               <select
                 value={registrationRole}
@@ -1462,6 +1476,11 @@ function AuthScreen({ onAuthenticated }) {
             required
           />
 
+          {mode === 'register' && (<>
+            <label>Confirm password</label>
+            <input type="password" autoComplete="new-password" value={confirmPassword} onChange={e => setConfirmPassword(e.target.value)} placeholder="Re-enter password" minLength={8} required />
+          </>)}
+
           {error && (
             <div className="auth-error">
               {error}
@@ -1501,6 +1520,7 @@ function AuthScreen({ onAuthenticated }) {
                   setMode('register');
                   setRegistrationRole('CUSTOMER');
                   setOfficerRegistrationCode('');
+                  setFirstName(''); setLastName(''); setPhoneNumber(''); setDateOfBirth(''); setConfirmPassword('');
                   setError('');
                   setNotice('');
                 }}

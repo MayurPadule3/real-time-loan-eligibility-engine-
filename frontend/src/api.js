@@ -37,9 +37,9 @@ export const authApi = {
     method: 'POST',
     body: JSON.stringify({ email, password }),
   }),
-  register: (email, password, role = 'CUSTOMER', officerRegistrationCode) => apiRequest('/auth/register', {
+  register: (registration) => apiRequest('/auth/register', {
     method: 'POST',
-    body: JSON.stringify({ email, password, role, ...(officerRegistrationCode ? { officerRegistrationCode } : {}) }),
+    body: JSON.stringify(registration),
   }),
 };
 
