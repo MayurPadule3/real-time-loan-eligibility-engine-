@@ -79,10 +79,6 @@ function App() {
 
   const isCustomer = (user.role || '').toUpperCase().includes('CUSTOMER');
 
-  const pendingEligibilityApplications = loanApplications.filter(
-      app => String(app.status || '').toUpperCase() === 'PENDING'
-  );
-
   const [active, setActive] = useState(() => {
     const storedRole = (localStorage.getItem('loanengine_role') || '').toUpperCase();
 
@@ -96,6 +92,10 @@ function App() {
   const [customersLoading, setCustomersLoading] = useState(false);
   const [customersError, setCustomersError] = useState('');
   const [loanApplications, setLoanApplications] = useState([]);
+
+  const pendingEligibilityApplications = loanApplications.filter(
+      app => String(app.status || '').toUpperCase() === 'PENDING'
+  );
   const [loansLoading, setLoansLoading] = useState(false);
   const [loansError, setLoansError] = useState('');
   const [scoringCustomerId, setScoringCustomerId] = useState('');
@@ -298,10 +298,7 @@ function App() {
         window.alert('No human review audit records found for this application.');
         return;
       }
-      const summary = records.map(record => `${new Date(record.createdAt).toLocaleString()} | ${record.reviewerEmail} | ${record.action} | ${record.previousStatus} → ${record.newStatus}
-Notes: ${record.notes}`).join('
-
-      ');
+      const summary = records.map(record => `${new Date(record.createdAt).toLocaleString()} | ${record.reviewerEmail} | ${record.action} | ${record.previousStatus} → ${record.newStatus}\nNotes: ${record.notes}`).join('\n\n');
       window.alert(`Human Review Audit Trail — Application #${application.id}
 
 ${summary}`);
