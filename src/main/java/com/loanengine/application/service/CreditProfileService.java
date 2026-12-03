@@ -2,6 +2,7 @@
 package com.loanengine.application.service;
 
 import com.loanengine.application.dto.CreditProfileRequest;
+import com.loanengine.application.dto.CreditProfileResponse;
 import com.loanengine.application.entity.CreditDataSource;
 import com.loanengine.application.entity.CreditProfile;
 import com.loanengine.application.entity.Customer;
@@ -129,6 +130,29 @@ public class CreditProfileService {
                         "No credit profile found for customer ID: "
                                 + customerId
                 ));
+    }
+
+    // API-facing create method: map the entity to a DTO before the transaction closes.
+    public CreditProfileResponse createCreditProfileResponse(CreditProfileRequest request) {
+        return CreditProfileResponse.from(createCreditProfile(request));
+    }
+
+    // API-facing read methods: resolve lazy relationships while the transaction is active.
+    @Transactional(readOnly = true)
+    public CreditProfileResponse getCreditProfileResponseById(Long id) {
+        return CreditProfileResponse.from(getCreditProfileById(id));
+    }
+
+    @Transactional(readOnly = true)
+    public List<CreditProfileResponse> getCreditProfileResponsesByCustomerId(Long customerId) {
+        return getCreditProfilesByCustomerId(customerId).stream()
+                .map(CreditProfileResponse::from)
+                .toList();
+    }
+
+    @Transactional(readOnly = true)
+    public CreditProfileResponse getLatestCreditProfileResponse(Long customerId) {
+        return CreditProfileResponse.from(getLatestCreditProfile(customerId));
     }
 
     // Validate consistency between related credit profile fields
