@@ -374,3 +374,5 @@ button.metric-action:focus-visible {
 .notification-empty{min-height:150px;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:8px;color:#8a97a9}.notification-empty b{font-size:12px;color:#40516a}.notification-empty span{font-size:10px}
 @media(max-width:600px){.notification-panel{position:fixed;top:66px;right:10px;width:calc(100vw - 20px);max-height:calc(100vh - 82px)}.notification-panel-header{padding:13px}.notification-item{padding:12px 13px}.top-actions{gap:9px}.logout-button{padding:6px}}
 @media(max-width:420px){.breadcrumbs{font-size:11px}.top-avatar{display:none}.notification-panel{right:8px;width:calc(100vw - 16px)}.content{padding-left:12px;padding-right:12px}.settings-card{padding:15px}.settings-card dl>div{gap:8px}.settings-card dt,.settings-card dd{font-size:10px}}
+/* Decision distribution status markers */
+.legend-dot.blue{background:#7b9bd1}.legend-dot.purple{background:#8b78c6}.legend-dot.grey{background:#9aa4b2}.legend-dot.slate{background:#64748b}

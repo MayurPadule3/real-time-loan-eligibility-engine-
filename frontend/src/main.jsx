@@ -656,18 +656,47 @@ function App() {
       (dashboardStatusFilter === 'ALL' || row.statusKey === dashboardStatusFilter)
   );
 
-  const decisionCounts = latestDecisions.reduce((counts, decision) => {
-    const key = String(decision.decision || '').toUpperCase();
+  // Portfolio distribution must use every application's persisted current status.
+  // Decision history is useful for score/audit details, but it can be absent for
+  // pending applications and must not determine the portfolio total.
+  const decisionCounts = dashboardRows.reduce((counts, application) => {
+    const key = application.statusKey;
     if (key === 'APPROVED') counts.approved += 1;
     else if (key === 'REJECTED') counts.rejected += 1;
     else if (key === 'MANUAL_REVIEW') counts.manualReview += 1;
+    else if (key === 'PENDING') counts.pending += 1;
+    else if (key === 'UNDER_REVIEW') counts.underReview += 1;
+    else if (key === 'CANCELLED') counts.cancelled += 1;
+    else counts.other += 1;
     return counts;
-  }, { approved: 0, rejected: 0, manualReview: 0 });
-  const totalDecisions = decisionCounts.approved + decisionCounts.rejected + decisionCounts.manualReview;
-  const approvedEnd = totalDecisions ? decisionCounts.approved / totalDecisions * 100 : 0;
-  const reviewEnd = totalDecisions ? approvedEnd + decisionCounts.manualReview / totalDecisions * 100 : 0;
-  const decisionDonutStyle = { background: totalDecisions ? `conic-gradient(#35b27b 0 ${approvedEnd}%, #f1b54b ${approvedEnd}% ${reviewEnd}%, #e36c6d ${reviewEnd}% 100%)` : 'conic-gradient(#e9edf3 0 100%)' };
+  }, { approved: 0, rejected: 0, manualReview: 0, pending: 0, underReview: 0, cancelled: 0, other: 0 });
+  const totalDecisions = dashboardRows.length;
+  const decisionSegments = [
+    { key: 'approved', color: '#35b27b' },
+    { key: 'manualReview', color: '#f1b54b' },
+    { key: 'rejected', color: '#e36c6d' },
+    { key: 'pending', color: '#7b9bd1' },
+    { key: 'underReview', color: '#8b78c6' },
+    { key: 'cancelled', color: '#9aa4b2' },
+    { key: 'other', color: '#64748b' },
+  ];
+  let decisionSegmentEnd = 0;
+  const decisionGradient = decisionSegments.map(segment => {
+    const start = decisionSegmentEnd;
+    decisionSegmentEnd += totalDecisions ? decisionCounts[segment.key] / totalDecisions * 100 : 0;
+    return `${segment.color} ${start}% ${decisionSegmentEnd}%`;
+  }).join(', ');
+  const decisionDonutStyle = { background: totalDecisions ? `conic-gradient(${decisionGradient})` : 'conic-gradient(#e9edf3 0 100%)' };
   const approvalRate = totalDecisions ? (decisionCounts.approved / totalDecisions * 100).toFixed(1) : '0.0';
+  const decisionLegend = [
+    { key: 'approved', label: 'Approved', color: 'green' },
+    { key: 'manualReview', label: 'Manual review', color: 'amber' },
+    { key: 'rejected', label: 'Rejected', color: 'red' },
+    { key: 'pending', label: 'Pending', color: 'blue' },
+    { key: 'underReview', label: 'Under review', color: 'purple' },
+    { key: 'cancelled', label: 'Cancelled', color: 'grey' },
+    { key: 'other', label: 'Other', color: 'slate' },
+  ].filter(item => decisionCounts[item.key] > 0 || ['approved', 'manualReview', 'rejected', 'pending'].includes(item.key));
   const scoredLatestDecisions = latestDecisions.filter(d => d.creditScore != null);
   const averageScore = scoredLatestDecisions.length
       ? Math.round(scoredLatestDecisions.reduce((sum, d) => sum + Number(d.creditScore), 0) / scoredLatestDecisions.length)
@@ -1076,7 +1105,7 @@ function App() {
                         title="Approval rate"
                         value={`${approvalRate}%`}
                         change="Backend data"
-                        subtitle={`${totalDecisions} recorded decisions`}
+                        subtitle={`${totalDecisions} total applications`}
                         icon={CircleCheck}
                         accent="green"
                     />
@@ -1167,7 +1196,7 @@ function App() {
 
                         <div>
                           <h3>Decision distribution</h3>
-                          <p>Latest recorded outcome per application</p>
+                          <p>Current application status across the portfolio</p>
                         </div>
 
                         <span className="more-button static" title="Decision actions are not configured">
@@ -1186,23 +1215,14 @@ function App() {
                       </div>
 
                       <div className="legend">
-                        <Legend
-                            color="green"
-                            label="Approved"
-                            value={`${totalDecisions ? (decisionCounts.approved / totalDecisions * 100).toFixed(1) : '0.0'}% (${decisionCounts.approved})`}
-                        />
-
-                        <Legend
-                            color="amber"
-                            label="Manual review"
-                            value={`${totalDecisions ? (decisionCounts.manualReview / totalDecisions * 100).toFixed(1) : '0.0'}% (${decisionCounts.manualReview})`}
-                        />
-
-                        <Legend
-                            color="red"
-                            label="Rejected"
-                            value={`${totalDecisions ? (decisionCounts.rejected / totalDecisions * 100).toFixed(1) : '0.0'}% (${decisionCounts.rejected})`}
-                        />
+                        {decisionLegend.map(item => (
+                          <Legend
+                              key={item.key}
+                              color={item.color}
+                              label={item.label}
+                              value={`${totalDecisions ? (decisionCounts[item.key] / totalDecisions * 100).toFixed(1) : '0.0'}% (${decisionCounts[item.key]})`}
+                          />
+                        ))}
                       </div>
 
                     </section>
