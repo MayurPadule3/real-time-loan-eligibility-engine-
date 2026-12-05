@@ -108,6 +108,14 @@ public class SecurityConfig {
                                         "/actuator/health"
                                 ).permitAll()
 
+                                // Public Swagger UI and OpenAPI documentation
+                                .requestMatchers(
+                                        "/swagger-ui.html",
+                                        "/swagger-ui/**",
+                                        "/v3/api-docs/**",
+                                        "/v3/api-docs.yaml"
+                                ).permitAll()
+
                                 // All remaining APIs require authentication
                                 .anyRequest().authenticated()
                 )

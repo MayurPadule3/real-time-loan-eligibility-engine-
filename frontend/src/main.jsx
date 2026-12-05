@@ -1,6 +1,6 @@
-import React, { useEffect, useState } from 'react';
+import { Fragment, useEffect, useState } from 'react';
 import { createRoot } from 'react-dom/client';
-import { LayoutDashboard, Users, FileText, Gauge, ShieldCheck, History, Settings, Search, Bell, ChevronDown, ArrowUpRight, ArrowDownRight, CircleCheck, Clock3, XCircle, Plus, MoreHorizontal, Menu, Sparkles, Wallet, Activity, SlidersHorizontal, LogOut, LockKeyhole, X } from 'lucide-react';
+import { LayoutDashboard, Users, FileText, Gauge, ShieldCheck, History, Settings, Search, Bell, ArrowUpRight, CircleCheck, Plus, MoreHorizontal, Menu, Sparkles, Wallet, Activity, SlidersHorizontal, LogOut, LockKeyhole, X } from 'lucide-react';
 
 import { authApi, customerApi, loanApi, creditApi, getToken, setToken } from './api';
 import './styles.css';
@@ -14,60 +14,39 @@ const nav = [
   { label: 'Decision History', icon: History },
 ];
 
-const applications = [
-  {
-    id: 'LN-2026-0081',
-    customer: 'Aarav Sharma',
-    initials: 'AS',
-    amount: '₹8,00,000',
-    purpose: 'Home renovation',
-    score: 782,
-    status: 'Approved',
-    date: 'Nov 28, 2026'
-  },
-  {
-    id: 'LN-2026-0080',
-    customer: 'Priya Deshmukh',
-    initials: 'PD',
-    amount: '₹4,50,000',
-    purpose: 'Personal loan',
-    score: 691,
-    status: 'Review',
-    date: 'Nov 28, 2026'
-  },
-  {
-    id: 'LN-2026-0079',
-    customer: 'Rohan Patil',
-    initials: 'RP',
-    amount: '₹12,00,000',
-    purpose: 'Vehicle purchase',
-    score: 608,
-    status: 'Pending',
-    date: 'Nov 27, 2026'
-  },
-  {
-    id: 'LN-2026-0078',
-    customer: 'Neha Kulkarni',
-    initials: 'NK',
-    amount: '₹2,00,000',
-    purpose: 'Education',
-    score: 824,
-    status: 'Approved',
-    date: 'Nov 27, 2026'
-  },
-  {
-    id: 'LN-2026-0077',
-    customer: 'Vikram Joshi',
-    initials: 'VJ',
-    amount: '₹6,00,000',
-    purpose: 'Debt consolidation',
-    score: 574,
-    status: 'Rejected',
-    date: 'Nov 26, 2026'
-  },
-];
+function getJwtClaims(token) {
+  try {
+    const payload = token?.split('.')?.[1];
+    if (!payload) return {};
+    const normalized = payload.replace(/-/g, '+').replace(/_/g, '/');
+    return JSON.parse(decodeURIComponent(atob(normalized).split('').map(char => `%${char.charCodeAt(0).toString(16).padStart(2, '0')}`).join('')));
+  } catch {
+    return {};
+  }
+}
 
-const chartBars = [38, 54, 45, 66, 52, 74, 61, 82, 58, 70, 89, 77];
+function getDisplayName(user, token) {
+  const claims = getJwtClaims(token);
+  const explicitName = user?.displayName || user?.name || claims.name || claims.fullName || claims.preferred_username;
+  if (explicitName) return String(explicitName).trim();
+  const localPart = (user?.email || claims.sub || '').split('@')[0];
+  return localPart.replace(/[._-]+/g, ' ').replace(/\b\w/g, char => char.toUpperCase()) || 'there';
+}
+
+function getGreeting(date = new Date()) {
+  const hour = date.getHours();
+  if (hour >= 5 && hour < 12) return 'Good morning';
+  if (hour >= 12 && hour < 17) return 'Good afternoon';
+  return 'Good evening';
+}
+
+function getYesterdayDateInputValue(date = new Date()) {
+  const yesterday = new Date(date.getFullYear(), date.getMonth(), date.getDate() - 1);
+  const year = yesterday.getFullYear();
+  const month = String(yesterday.getMonth() + 1).padStart(2, '0');
+  const day = String(yesterday.getDate()).padStart(2, '0');
+  return `${year}-${month}-${day}`;
+}
 
 function App() {
   const [token, setAuthToken] = useState(getToken());
@@ -87,6 +66,11 @@ function App() {
         : 'Overview';
   });
   const [mobile, setMobile] = useState(false);
+  const [notificationsOpen, setNotificationsOpen] = useState(false);
+  const [readNotificationIds, setReadNotificationIds] = useState(() => {
+    try { return JSON.parse(localStorage.getItem('loanengine_read_notifications') || '[]'); }
+    catch { return []; }
+  });
   const [query, setQuery] = useState('');
   const [customers, setCustomers] = useState([]);
   const [customersLoading, setCustomersLoading] = useState(false);
@@ -132,6 +116,10 @@ function App() {
   const [dashboardLoading, setDashboardLoading] = useState(false);
   const [dashboardError, setDashboardError] = useState('');
   const [dashboardDecisions, setDashboardDecisions] = useState([]);
+  const [dashboardHistoryFailures, setDashboardHistoryFailures] = useState(0);
+  const [dashboardLastUpdated, setDashboardLastUpdated] = useState(null);
+  const [dashboardStatusFilter, setDashboardStatusFilter] = useState('ALL');
+  const [dashboardPeriod, setDashboardPeriod] = useState('12M');
   const [myApplications, setMyApplications] = useState([]);
   const [myApplicationsLoading, setMyApplicationsLoading] = useState(false);
   const [myApplicationsError, setMyApplicationsError] = useState('');
@@ -140,6 +128,26 @@ function App() {
   const [customerSubmitting, setCustomerSubmitting] = useState(false);
   const [customerFormError, setCustomerFormError] = useState('');
   const [customerFormSuccess, setCustomerFormSuccess] = useState('');
+  const [expandedCustomerApplicationId, setExpandedCustomerApplicationId] = useState(null);
+  const [reviewDialog, setReviewDialog] = useState(null);
+  const [selectedLoanDetailsId, setSelectedLoanDetailsId] = useState(null);
+
+  useEffect(() => {
+    if (active !== 'Loan Applications' || selectedLoanDetailsId == null) return;
+    const frame = requestAnimationFrame(() => {
+      document.getElementById(`loan-application-details-${selectedLoanDetailsId}`)
+        ?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+    });
+    return () => cancelAnimationFrame(frame);
+  }, [active, selectedLoanDetailsId]);
+  const [reviewAction, setReviewAction] = useState('START_REVIEW');
+  const [reviewNotes, setReviewNotes] = useState('');
+  const [reviewSubmitting, setReviewSubmitting] = useState(false);
+  const [reviewDialogError, setReviewDialogError] = useState('');
+  const [reviewNotice, setReviewNotice] = useState('');
+  const [auditDialog, setAuditDialog] = useState(null);
+  const [auditLoading, setAuditLoading] = useState(false);
+  const [auditError, setAuditError] = useState('');
 
 
   useEffect(() => {
@@ -156,13 +164,36 @@ function App() {
     e.preventDefault();
     setCustomerFormError('');
     setCustomerFormSuccess('');
+
+    const loanAmount = Number(customerForm.loanAmount);
+    const interestRate = Number(customerForm.interestRate);
+    const tenureMonths = Number(customerForm.tenureMonths);
+    const loanPurpose = customerForm.loanPurpose.trim();
+
+    if (!Number.isFinite(loanAmount) || loanAmount <= 0) {
+      setCustomerFormError('Enter a valid loan amount greater than zero.');
+      return;
+    }
+    if (!Number.isFinite(interestRate) || interestRate < 0 || interestRate > 100) {
+      setCustomerFormError('Enter an annual interest rate between 0 and 100%.');
+      return;
+    }
+    if (!Number.isInteger(tenureMonths) || tenureMonths < 1 || tenureMonths > 600) {
+      setCustomerFormError('Enter a whole-number tenure between 1 and 600 months.');
+      return;
+    }
+    if (!loanPurpose || loanPurpose.length > 255) {
+      setCustomerFormError('Enter a loan purpose using 1 to 255 characters.');
+      return;
+    }
+
     setCustomerSubmitting(true);
     try {
       const payload = {
-        loanAmount: Number(customerForm.loanAmount),
-        interestRate: Number(customerForm.interestRate),
-        tenureMonths: Number(customerForm.tenureMonths),
-        loanPurpose: customerForm.loanPurpose.trim(),
+        loanAmount,
+        interestRate,
+        tenureMonths,
+        loanPurpose,
       };
       await loanApi.createMyApplication(payload);
       setCustomerFormSuccess('Your loan application was submitted successfully.');
@@ -261,49 +292,58 @@ function App() {
     }
   }
 
-  async function submitHumanReview(application) {
+  function openHumanReview(application) {
     const currentStatus = String(application.status || '').toUpperCase();
-    if (currentStatus !== 'PENDING' && currentStatus !== 'UNDER_REVIEW') return;
-    let chosenAction = 'START_REVIEW';
-    if (currentStatus === 'UNDER_REVIEW') {
-      const choice = window.prompt('Enter APPROVE or REJECT for this application:');
-      if (choice === null) return;
-      chosenAction = choice.trim().toUpperCase();
-      if (!['APPROVE', 'REJECT'].includes(chosenAction)) {
-        window.alert('Please enter exactly APPROVE or REJECT.');
-        return;
-      }
-    }
-    const notes = window.prompt(`Enter mandatory review notes (minimum 10 characters) for ${chosenAction.replaceAll('_', ' ')}:`);
-    if (notes === null) return;
-    if (notes.trim().length < 10) {
-      window.alert('Review notes must contain at least 10 characters.');
+    if (!['PENDING', 'UNDER_REVIEW'].includes(currentStatus)) return;
+    setReviewDialog(application);
+    setReviewAction(currentStatus === 'PENDING' ? 'START_REVIEW' : 'APPROVE');
+    setReviewNotes('');
+    setReviewDialogError('');
+  }
+
+  async function submitHumanReview() {
+    if (!reviewDialog) return;
+    const notes = reviewNotes.trim();
+    if (notes.length < 10) {
+      setReviewDialogError('Please enter review notes with at least 10 characters.');
       return;
     }
+    if (notes.length > 2000) {
+      setReviewDialogError('Review notes cannot exceed 2,000 characters.');
+      return;
+    }
+
+    setReviewSubmitting(true);
+    setReviewDialogError('');
     try {
-      await loanApi.submitReview(application.id, chosenAction, notes.trim());
-      setLoanApplications(previous => previous.map(item => item.id === application.id
-          ? { ...item, status: chosenAction === 'START_REVIEW' ? 'UNDER_REVIEW' : chosenAction === 'APPROVE' ? 'APPROVED' : 'REJECTED' }
-          : item));
-      window.alert(`Review action ${chosenAction.replaceAll('_', ' ')} completed successfully.`);
+      await loanApi.submitReview(reviewDialog.id, reviewAction, notes);
+      const nextStatus = reviewAction === 'START_REVIEW'
+          ? 'UNDER_REVIEW'
+          : reviewAction === 'APPROVE' ? 'APPROVED' : 'REJECTED';
+      setLoanApplications(previous => previous.map(item =>
+          String(item.id) === String(reviewDialog.id) ? { ...item, status: nextStatus } : item
+      ));
+      setReviewNotice(`Application #${reviewDialog.id} moved to ${nextStatus.replaceAll('_', ' ')} successfully.`);
+      setReviewDialog(null);
+      setReviewNotes('');
     } catch (error) {
-      window.alert(error.message || 'Unable to submit the review action.');
+      setReviewDialogError(error.message || 'Unable to submit the review action.');
+    } finally {
+      setReviewSubmitting(false);
     }
   }
 
   async function showReviewAudit(application) {
+    setAuditDialog({ application, records: [] });
+    setAuditLoading(true);
+    setAuditError('');
     try {
       const records = await loanApi.reviewHistory(application.id);
-      if (!records.length) {
-        window.alert('No human review audit records found for this application.');
-        return;
-      }
-      const summary = records.map(record => `${new Date(record.createdAt).toLocaleString()} | ${record.reviewerEmail} | ${record.action} | ${record.previousStatus} → ${record.newStatus}\nNotes: ${record.notes}`).join('\n\n');
-      window.alert(`Human Review Audit Trail — Application #${application.id}
-
-${summary}`);
+      setAuditDialog({ application, records: Array.isArray(records) ? records : [] });
     } catch (error) {
-      window.alert(error.message || 'Unable to load review audit history.');
+      setAuditError(error.message || 'Unable to load review audit history.');
+    } finally {
+      setAuditLoading(false);
     }
   }
 
@@ -359,6 +399,7 @@ ${summary}`);
     let cancelled = false;
     setDashboardLoading(true);
     setDashboardError('');
+    setDashboardHistoryFailures(0);
     Promise.all([loanApi.getAll(), customerApi.getAll()])
         .then(async ([loanData, customerData]) => {
           const loadedLoans = Array.isArray(loanData) ? loanData : [];
@@ -366,6 +407,7 @@ ${summary}`);
           const historyResponses = await Promise.allSettled(
               loadedLoans.map(application => loanApi.history(application.id))
           );
+          const failedHistoryRequests = historyResponses.filter(result => result.status === 'rejected').length;
           const decisions = historyResponses.flatMap((result, index) =>
               result.status === 'fulfilled' && Array.isArray(result.value?.history)
                   ? result.value.history.map(decision => ({ ...decision, applicationId: loadedLoans[index].id }))
@@ -375,6 +417,8 @@ ${summary}`);
             setLoanApplications(loadedLoans);
             setCustomers(loadedCustomers);
             setDashboardDecisions(decisions);
+            setDashboardHistoryFailures(failedHistoryRequests);
+            setDashboardLastUpdated(new Date());
           }
         })
         .catch(error => {
@@ -482,30 +526,137 @@ ${summary}`);
     }
   }
 
+  const latestDecisionByApplication = new Map();
+  dashboardDecisions.forEach(decision => {
+    const applicationId = decision.applicationId ?? decision.loanApplicationId;
+    if (applicationId == null) return;
+    const current = latestDecisionByApplication.get(String(applicationId));
+    const decisionDate = new Date(decision.evaluatedAt || decision.createdAt || 0).getTime();
+    const currentDate = current ? new Date(current.evaluatedAt || current.createdAt || 0).getTime() : -1;
+    if (!current || decisionDate >= currentDate) latestDecisionByApplication.set(String(applicationId), decision);
+  });
+  const latestDecisions = Array.from(latestDecisionByApplication.values());
+
   const dashboardRows = loanApplications.map(application => {
-    const customer = customers.find(c => c.id === application.customerId);
+    const customer = customers.find(c => String(c.id) === String(application.customerId));
     const customerName = customer ? ([customer.firstName, customer.lastName].filter(Boolean).join(' ') || `Customer #${application.customerId}`) : `Customer #${application.customerId}`;
-    const latestDecision = dashboardDecisions
-        .filter(decision => decision.applicationId === application.id || decision.loanApplicationId === application.id)
-        .sort((a, b) => new Date(b.evaluatedAt || b.createdAt || 0) - new Date(a.evaluatedAt || a.createdAt || 0))[0];
+    const latestDecision = latestDecisionByApplication.get(String(application.id));
+    const applicationStatus = String(application.status || 'PENDING').trim().toUpperCase();
+    const latestDecisionStatus = String(latestDecision?.decision || '').trim().toUpperCase();
+
+    // The loan application's persisted status is authoritative. A historical
+    // MANUAL_REVIEW decision must not overwrite a later human APPROVED/REJECTED status.
+    const normalizedStatus =
+        applicationStatus === 'UNDER_REVIEW' && latestDecisionStatus === 'MANUAL_REVIEW'
+            ? 'MANUAL_REVIEW'
+            : applicationStatus;
+
+    const statusLabels = {
+      PENDING: 'Pending',
+      UNDER_REVIEW: 'Under review',
+      MANUAL_REVIEW: 'Manual review',
+      APPROVED: 'Approved',
+      REJECTED: 'Rejected',
+      CANCELLED: 'Cancelled',
+    };
+
     return {
+      applicationId: application.id,
       id: `LN-${String(application.id).padStart(4, '0')}`,
       customer: customerName,
       initials: customerName.split(' ').map(part => part[0]).join('').slice(0, 2),
       amount: Number(application.loanAmount || 0).toLocaleString('en-IN', { style: 'currency', currency: 'INR', maximumFractionDigits: 0 }),
       purpose: application.loanPurpose || '—',
       score: latestDecision?.creditScore ?? null,
-      status: latestDecision?.decision ? latestDecision.decision.replaceAll('_', ' ') : (application.status || 'Pending').replaceAll('_', ' '),
+      status: statusLabels[normalizedStatus] || normalizedStatus.replaceAll('_', ' ').toLowerCase().replace(/^\w/, c => c.toUpperCase()),
+      statusKey: normalizedStatus,
       date: application.createdAt ? new Date(application.createdAt).toLocaleDateString('en-IN') : '—',
       createdAt: application.createdAt,
     };
   }).sort((a, b) => new Date(b.createdAt || 0) - new Date(a.createdAt || 0));
 
-  const filtered = dashboardRows.filter(a =>
-      `${a.customer} ${a.id} ${a.purpose}`.toLowerCase().includes(query.toLowerCase())
+  // In-app notifications are derived from existing API data; no backend endpoint is assumed.
+  const notificationItems = (isCustomer
+      ? myApplications.map(application => {
+          const status = String(application.status || 'PENDING').toUpperCase();
+          const labels = {
+            PENDING: ['Application received', 'Your application is awaiting review.', 'info'],
+            UNDER_REVIEW: ['Application under review', 'Your application is being reviewed.', 'warning'],
+            APPROVED: ['Application approved', 'Your loan application has been approved.', 'success'],
+            REJECTED: ['Application decision updated', 'Your loan application was rejected.', 'danger'],
+          };
+          const detail = labels[status];
+          if (!detail) return null;
+          return { id: `customer-${application.id}-${status}`, applicationId: application.id,
+            title: detail[0], message: `${detail[1]} Application #${application.id}.`,
+            tone: detail[2], date: application.updatedAt || application.createdAt || null };
+        }).filter(Boolean)
+      : [
+          ...loanApplications.filter(application => ['PENDING', 'UNDER_REVIEW'].includes(String(application.status || '').toUpperCase()))
+            .map(application => ({
+              id: `staff-${application.id}-${String(application.status || 'PENDING').toUpperCase()}`,
+              applicationId: application.id,
+              title: String(application.status || '').toUpperCase() === 'UNDER_REVIEW' ? 'Review in progress' : 'Application needs review',
+              message: `Loan application #${application.id} · ${application.loanPurpose || 'Loan application'}`,
+              tone: String(application.status || '').toUpperCase() === 'UNDER_REVIEW' ? 'warning' : 'info',
+              date: application.updatedAt || application.createdAt || null,
+            })),
+          ...latestDecisions.map(decision => {
+            const applicationId = decision.applicationId ?? decision.loanApplicationId;
+            const decisionName = String(decision.decision || 'Decision').replaceAll('_', ' ').toLowerCase();
+            return {
+              id: `decision-${decision.id ?? `${applicationId}-${decision.evaluatedAt || decision.createdAt || ''}`}`,
+              applicationId, title: 'Eligibility decision recorded',
+              message: `Application #${applicationId}: ${decisionName}.`,
+              tone: decisionName === 'approved' ? 'success' : decisionName === 'rejected' ? 'danger' : 'warning',
+              date: decision.evaluatedAt || decision.createdAt || null,
+            };
+          }),
+        ]).filter(item => item.applicationId != null)
+      .sort((a, b) => new Date(b.date || 0) - new Date(a.date || 0)).slice(0, 30);
+  const unreadNotificationCount = notificationItems.filter(item => !readNotificationIds.includes(item.id)).length;
+
+  function markNotificationsRead(ids = notificationItems.map(item => item.id)) {
+    setReadNotificationIds(current => {
+      const next = Array.from(new Set([...current, ...ids]));
+      localStorage.setItem('loanengine_read_notifications', JSON.stringify(next));
+      return next;
+    });
+  }
+
+  function openNotification(item) {
+    setNotificationsOpen(false);
+    markNotificationsRead([item.id]);
+    if (isCustomer) {
+      setActive('Customer Portal');
+      setExpandedCustomerApplicationId(item.applicationId);
+    } else {
+      setSelectedLoanDetailsId(item.applicationId);
+      setActive('Loan Application Details');
+    }
+  }
+
+  const periodStart = (() => {
+    const date = new Date();
+    if (dashboardPeriod === '30D') date.setDate(date.getDate() - 30);
+    else if (dashboardPeriod === '90D') date.setDate(date.getDate() - 90);
+    else if (dashboardPeriod === '12M') date.setMonth(date.getMonth() - 12);
+    else return null;
+    return date;
+  })();
+  const periodRows = dashboardRows.filter(row => {
+    if (!periodStart) return true;
+    if (!row.createdAt) return false;
+
+    const createdAt = new Date(row.createdAt);
+    return Number.isFinite(createdAt.getTime()) && createdAt >= periodStart;
+  });
+  const filtered = periodRows.filter(row =>
+      `${row.customer} ${row.id} ${row.purpose}`.toLowerCase().includes(query.toLowerCase()) &&
+      (dashboardStatusFilter === 'ALL' || row.statusKey === dashboardStatusFilter)
   );
 
-  const decisionCounts = dashboardDecisions.reduce((counts, decision) => {
+  const decisionCounts = latestDecisions.reduce((counts, decision) => {
     const key = String(decision.decision || '').toUpperCase();
     if (key === 'APPROVED') counts.approved += 1;
     else if (key === 'REJECTED') counts.rejected += 1;
@@ -513,9 +664,13 @@ ${summary}`);
     return counts;
   }, { approved: 0, rejected: 0, manualReview: 0 });
   const totalDecisions = decisionCounts.approved + decisionCounts.rejected + decisionCounts.manualReview;
+  const approvedEnd = totalDecisions ? decisionCounts.approved / totalDecisions * 100 : 0;
+  const reviewEnd = totalDecisions ? approvedEnd + decisionCounts.manualReview / totalDecisions * 100 : 0;
+  const decisionDonutStyle = { background: totalDecisions ? `conic-gradient(#35b27b 0 ${approvedEnd}%, #f1b54b ${approvedEnd}% ${reviewEnd}%, #e36c6d ${reviewEnd}% 100%)` : 'conic-gradient(#e9edf3 0 100%)' };
   const approvalRate = totalDecisions ? (decisionCounts.approved / totalDecisions * 100).toFixed(1) : '0.0';
-  const averageScore = dashboardDecisions.filter(d => d.creditScore != null).length
-      ? Math.round(dashboardDecisions.reduce((sum, d) => sum + (d.creditScore || 0), 0) / dashboardDecisions.filter(d => d.creditScore != null).length)
+  const scoredLatestDecisions = latestDecisions.filter(d => d.creditScore != null);
+  const averageScore = scoredLatestDecisions.length
+      ? Math.round(scoredLatestDecisions.reduce((sum, d) => sum + Number(d.creditScore), 0) / scoredLatestDecisions.length)
       : null;
   const portfolioValue = loanApplications.reduce((sum, application) => sum + Number(application.loanAmount || 0), 0);
 
@@ -529,6 +684,10 @@ ${summary}`);
         return created.getMonth() === monthDate.getMonth() && created.getFullYear() === monthDate.getFullYear();
       }).length };
   });
+  const applicationsLast12Months = monthlyApplicationCounts.reduce(
+      (total, item) => total + item.count,
+      0
+  );
   const maxMonthlyCount = Math.max(1, ...monthlyApplicationCounts.map(item => item.count));
 
   if (!token) {
@@ -540,7 +699,8 @@ ${summary}`);
 
               setUser({
                 email: response.email,
-                role: response.role
+                role: response.role,
+                displayName: response.name || response.fullName || ''
               });
 
               const authenticatedRole = (response.role || '').toUpperCase();
@@ -605,7 +765,7 @@ ${summary}`);
                 nav.map(({ label, icon: Icon }) => (
                     <button
                         key={label}
-                        className={`nav-item ${active === label ? 'active' : ''}`}
+                        className={`nav-item ${(active === label || (label === 'Loan Applications' && active === 'Loan Application Details')) ? 'active' : ''}`}
                         onClick={() => {
                           setActive(label);
                           setMobile(false);
@@ -624,7 +784,7 @@ ${summary}`);
 
           <div className="sidebar-bottom">
 
-            {!isCustomer && (
+            {active !== 'Loan Application Details' && (
                 <>
                   <button
                       className={`nav-item ${active === 'Settings' ? 'active' : ''}`}
@@ -634,10 +794,10 @@ ${summary}`);
                       }}
                   >
                     <Settings size={18} />
-                    <span>Settings</span>
+                    <span>Settings & Profile</span>
                   </button>
 
-                  <div className="help-card">
+                  {!isCustomer && <div className="help-card">
                     <div className="help-icon">
                       <Sparkles size={17} />
                     </div>
@@ -648,11 +808,11 @@ ${summary}`);
                       Transparent, explainable lending decisions.
                     </p>
 
-                    <button>
+                    <button type="button" onClick={() => setActive('Eligibility Decisions')}>
                       Explore engine
                       <ArrowUpRight size={14} />
                     </button>
-                  </div>
+                  </div>}
                 </>
             )}
 
@@ -698,13 +858,39 @@ ${summary}`);
                 Demo environment
               </div>
 
-              <button className="icon-button">
-                <Bell size={18} />
-                <i />
-              </button>
+              <div className="notification-anchor">
+                <button type="button" className={`icon-button notification-trigger ${notificationsOpen ? 'active' : ''}`}
+                    title="Notifications" aria-label={`Notifications${unreadNotificationCount ? `, ${unreadNotificationCount} unread` : ''}`}
+                    aria-expanded={notificationsOpen} onClick={() => setNotificationsOpen(open => !open)}>
+                  <Bell size={18} />
+                  {unreadNotificationCount > 0 && <span className="notification-count">{unreadNotificationCount > 9 ? '9+' : unreadNotificationCount}</span>}
+                </button>
+                {notificationsOpen && (
+                  <>
+                    <button className="notification-dismiss-layer" aria-label="Close notifications" onClick={() => setNotificationsOpen(false)} />
+                    <section className="notification-panel" aria-label="Notification center">
+                      <div className="notification-panel-header">
+                        <div><b>Notifications</b><span>{unreadNotificationCount} unread</span></div>
+                        <button type="button" onClick={() => markNotificationsRead()} disabled={unreadNotificationCount === 0}>Mark all read</button>
+                      </div>
+                      <div className="notification-list">
+                        {notificationItems.length === 0 ? (
+                          <div className="notification-empty"><Bell size={20} /><b>You're all caught up</b><span>New application activity will appear here.</span></div>
+                        ) : notificationItems.map(item => (
+                          <button type="button" key={item.id} className={`notification-item ${readNotificationIds.includes(item.id) ? 'read' : 'unread'}`} onClick={() => openNotification(item)}>
+                            <span className={`notification-tone ${item.tone}`} />
+                            <span className="notification-copy"><b>{item.title}</b><span>{item.message}</span><small>{item.date ? new Date(item.date).toLocaleString('en-IN') : 'Date unavailable'}</small></span>
+                            {!readNotificationIds.includes(item.id) && <i className="notification-unread-dot" />}
+                          </button>
+                        ))}
+                      </div>
+                    </section>
+                  </>
+                )}
+              </div>
 
-              <div className="top-avatar">
-                AD
+              <div className="top-avatar" title={getDisplayName(user, token)}>
+                {getDisplayName(user, token).split(' ').map(part => part[0]).join('').slice(0, 2).toUpperCase()}
               </div>
 
               <button
@@ -724,18 +910,18 @@ ${summary}`);
 
               <div>
                 <div className="eyebrow">
-                  SATURDAY, NOVEMBER 28, 2026
+                  {new Date().toLocaleDateString('en-IN', { weekday: 'long', year: 'numeric', month: 'long', day: 'numeric' }).toUpperCase()}
                 </div>
 
                 <h1>
                   {active === 'Overview'
-                      ? `Good morning, ${user?.email?.split('@')[0] || 'User'}`
+                      ? `${getGreeting()}, ${getDisplayName(user, token)}`
                       : active}
                 </h1>
 
                 <p>
                   {active === 'Overview'
-                      ? 'Here’s what’s happening across your lending portfolio today.'
+                      ? `${String(user.role || 'Authenticated user').replaceAll('_', ' ')} · Here’s your lending portfolio at a glance.`
                       : `Manage and monitor ${active.toLowerCase()} in your lending workspace.`}
                 </p>
               </div>
@@ -784,16 +970,16 @@ ${summary}`);
                         </div>
                         <div className="portal-form-grid">
                           <label>Loan amount (₹)
-                            <input type="number" min="1" step="0.01" value={customerForm.loanAmount} onChange={e => setCustomerForm({...customerForm, loanAmount:e.target.value})} required />
+                            <input type="number" min="0.01" step="0.01" inputMode="decimal" autoComplete="off" value={customerForm.loanAmount} onChange={e => setCustomerForm({...customerForm, loanAmount:e.target.value})} required />
                           </label>
                           <label>Annual interest rate (%)
-                            <input type="number" min="0" step="0.01" value={customerForm.interestRate} onChange={e => setCustomerForm({...customerForm, interestRate:e.target.value})} required />
+                            <input type="number" min="0" max="100" step="0.01" inputMode="decimal" autoComplete="off" value={customerForm.interestRate} onChange={e => setCustomerForm({...customerForm, interestRate:e.target.value})} required />
                           </label>
                           <label>Tenure (months)
-                            <input type="number" min="1" step="1" value={customerForm.tenureMonths} onChange={e => setCustomerForm({...customerForm, tenureMonths:e.target.value})} required />
+                            <input type="number" min="1" max="600" step="1" inputMode="numeric" autoComplete="off" value={customerForm.tenureMonths} onChange={e => setCustomerForm({...customerForm, tenureMonths:e.target.value})} required />
                           </label>
                           <label>Loan purpose
-                            <input type="text" maxLength="255" value={customerForm.loanPurpose} onChange={e => setCustomerForm({...customerForm, loanPurpose:e.target.value})} placeholder="e.g. Home renovation" required />
+                            <input type="text" maxLength="255" autoComplete="off" value={customerForm.loanPurpose} onChange={e => setCustomerForm({...customerForm, loanPurpose:e.target.value})} placeholder="e.g. Home renovation" required />
                           </label>
                         </div>
                         <div className="portal-form-actions">
@@ -801,6 +987,17 @@ ${summary}`);
                           <button type="submit" className="primary-button" disabled={customerSubmitting}>{customerSubmitting ? 'Submitting…' : 'Submit application'}</button>
                         </div>
                       </form>
+                  )}
+
+                  {!myApplicationsLoading && !myApplicationsError && (
+                    <div className="customer-dashboard-summary">
+                      {[
+                        { label: 'Total applications', value: myApplications.length },
+                        { label: 'Pending', value: myApplications.filter(a => String(a.status || '').toUpperCase() === 'PENDING').length },
+                        { label: 'Under review', value: myApplications.filter(a => String(a.status || '').toUpperCase() === 'UNDER_REVIEW').length },
+                        { label: 'Approved', value: myApplications.filter(a => String(a.status || '').toUpperCase() === 'APPROVED').length },
+                      ].map(item => <div className="customer-summary-card" key={item.label}><span>{item.label}</span><strong>{item.value}</strong></div>)}
+                    </div>
                   )}
 
                   <div className="panel portal-applications">
@@ -821,6 +1018,28 @@ ${summary}`);
                                         <div className="portal-application-amount">₹{Number(application.loanAmount || 0).toLocaleString('en-IN')}</div>
                                         <Status status={(application.status || 'PENDING').replaceAll('_',' ')} />
                                         <div className="portal-application-meta">{application.tenureMonths} months · {application.interestRate}% interest</div>
+                                        <button
+                                          type="button"
+                                          className="portal-application-details-toggle"
+                                          aria-expanded={String(expandedCustomerApplicationId) === String(application.id)}
+                                          aria-controls={`customer-application-details-${application.id}`}
+                                          onClick={() => setExpandedCustomerApplicationId(current =>
+                                            String(current) === String(application.id) ? null : application.id
+                                          )}
+                                        >
+                                          {String(expandedCustomerApplicationId) === String(application.id) ? 'Hide details' : 'View details'}
+                                        </button>
+                                        {String(expandedCustomerApplicationId) === String(application.id) && (
+                                          <div className="portal-application-details" id={`customer-application-details-${application.id}`}>
+                                            <div><span>Application ID</span><strong>#{application.id}</strong></div>
+                                            <div><span>Current status</span><strong>{String(application.status || 'PENDING').replaceAll('_', ' ')}</strong></div>
+                                            <div><span>Loan purpose</span><strong>{application.loanPurpose || 'Not provided'}</strong></div>
+                                            <div><span>Requested amount</span><strong>{Number(application.loanAmount || 0).toLocaleString('en-IN', { style: 'currency', currency: 'INR', maximumFractionDigits: 2 })}</strong></div>
+                                            <div><span>Interest rate</span><strong>{application.interestRate != null ? `${application.interestRate}% per year` : 'Not available'}</strong></div>
+                                            <div><span>Repayment tenure</span><strong>{application.tenureMonths != null ? `${application.tenureMonths} months` : 'Not available'}</strong></div>
+                                            <div><span>Submitted on</span><strong>{application.createdAt ? new Date(application.createdAt).toLocaleString('en-IN') : 'Not available'}</strong></div>
+                                          </div>
+                                        )}
                                       </article>
                                   ))}
                                 </div>}
@@ -831,50 +1050,59 @@ ${summary}`);
 
                 <>
 
-                  {dashboardLoading && <p>Loading live dashboard data...</p>}
-                  {dashboardError && <p style={{ color: '#dc2626' }}>{dashboardError}</p>}
+                  <div className="dashboard-meta-row">
+                    <span><i className="live-dot" /> Backend data</span>
+                    <span>Last updated: {dashboardLastUpdated ? dashboardLastUpdated.toLocaleTimeString('en-IN') : '—'}</span>
+                  </div>
+                  {dashboardLoading && <p className="dashboard-message">Loading live dashboard data…</p>}
+                  {dashboardError && <p className="dashboard-message error">{dashboardError}</p>}
+                  {!dashboardLoading && dashboardHistoryFailures > 0 && <p className="dashboard-message warning">Decision history could not be loaded for {dashboardHistoryFailures} application(s). Decision totals may be incomplete. Refresh the page or check backend access.</p>}
 
                   <div className="metrics-grid">
 
+                    <button type="button" className="metric-action" onClick={() => setDashboardStatusFilter('ALL')} aria-label="Show all applications">
                     <Metric
                         title="Total applications"
                         value={loanApplications.length.toLocaleString('en-IN')}
-                        change="Live data"
-                        positive
+                        change="Backend data"
                         subtitle="from backend"
                         icon={FileText}
                         accent="blue"
                     />
+                    </button>
 
+                    <button type="button" className="metric-action" onClick={() => setDashboardStatusFilter('APPROVED')} aria-label="Filter approved applications">
                     <Metric
                         title="Approval rate"
                         value={`${approvalRate}%`}
-                        change="Live data"
-                        positive
+                        change="Backend data"
                         subtitle={`${totalDecisions} recorded decisions`}
                         icon={CircleCheck}
                         accent="green"
                     />
+                    </button>
 
+                    <div className="metric-action static">
                     <Metric
                         title="Avg. credit score"
                         value={averageScore ?? 'N/A'}
-                        change="Live data"
-                        positive
+                        change="Backend data"
                         subtitle="from evaluated applications"
                         icon={Gauge}
                         accent="purple"
                     />
+                    </div>
 
+                    <div className="metric-action static">
                     <Metric
                         title="Portfolio value"
                         value={portfolioValue.toLocaleString('en-IN', { style: 'currency', currency: 'INR', maximumFractionDigits: 0 })}
-                        change="Live data"
-                        positive
+                        change="Backend data"
                         subtitle="total applied amount"
                         icon={Wallet}
                         accent="amber"
                     />
+                    </div>
 
                   </div>
 
@@ -891,19 +1119,18 @@ ${summary}`);
                           </p>
                         </div>
 
-                        <button className="select-button">
+                        <span className="select-button static" aria-label="Chart period: last 12 months">
                           Last 12 months
-                          <ChevronDown size={15} />
-                        </button>
+                        </span>
 
                       </div>
 
                       <div className="chart-summary">
-                        <strong>{loanApplications.length.toLocaleString('en-IN')}</strong>
+                        <strong>{applicationsLast12Months.toLocaleString('en-IN')}</strong>
 
                         <span className="trend-pill">
-                      <ArrowUpRight size={14} />
-                      Live
+                      <Activity size={14} />
+                      Updated
                     </span>
 
                         <span className="chart-summary-label">
@@ -940,17 +1167,17 @@ ${summary}`);
 
                         <div>
                           <h3>Decision distribution</h3>
-                          <p>Current application outcomes</p>
+                          <p>Latest recorded outcome per application</p>
                         </div>
 
-                        <button className="more-button">
+                        <span className="more-button static" title="Decision actions are not configured">
                           <MoreHorizontal size={19} />
-                        </button>
+                        </span>
 
                       </div>
 
                       <div className="donut-wrap">
-                        <div className="donut">
+                        <div className="donut" style={decisionDonutStyle}>
                           <div className="donut-inner">
                             <strong>{totalDecisions}</strong>
                             <span>Total</span>
@@ -1015,28 +1242,108 @@ ${summary}`);
                         />
                       </div>
 
-                      <button className="filter-button">
-                        <SlidersHorizontal size={15} />
-                        Filters
-                      </button>
+                      <label className="dashboard-filter-label">
+                        <SlidersHorizontal size={14} />
+                        <select value={dashboardStatusFilter} onChange={e => setDashboardStatusFilter(e.target.value)} aria-label="Filter application table by status">
+                          <option value="ALL">All statuses</option>
+                          <option value="PENDING">Pending</option>
+                          <option value="APPROVED">Approved</option>
+                          <option value="REJECTED">Rejected</option>
+                          <option value="MANUAL_REVIEW">Manual review</option>
+                          <option value="UNDER_REVIEW">Under review</option>
+                          <option value="CANCELLED">Cancelled</option>
+                        </select>
+                      </label>
+                      <label className="dashboard-filter-label period-filter">
+                        <select value={dashboardPeriod} onChange={e => setDashboardPeriod(e.target.value)} aria-label="Filter application table by creation date">
+                          <option value="30D">Last 30 days</option>
+                          <option value="90D">Last 90 days</option>
+                          <option value="12M">Last 12 months</option>
+                          <option value="ALL">All time</option>
+                        </select>
+                      </label>
 
                     </div>
 
-                    <ApplicationTable rows={filtered} />
+                    <ApplicationTable rows={filtered} onView={row => { setSelectedLoanDetailsId(row.applicationId); setActive('Loan Application Details'); }} />
 
                   </section>
 
                 </>
 
+            ) : active === 'Loan Application Details' ? (
+                (() => {
+                  const application = loanApplications.find(item => String(item.id) === String(selectedLoanDetailsId));
+                  const customer = application ? customers.find(item => String(item.id) === String(application.customerId)) : null;
+                  const customerName = customer
+                    ? `${customer.firstName || ''} ${customer.lastName || ''}`.trim()
+                    : application ? `Customer #${application.customerId}` : 'Unknown customer';
+                  const status = String(application?.status || 'UNKNOWN').replaceAll('_', ' ');
+                  return (
+                    <section className="loan-application-detail-page">
+                      <div className="loan-detail-toolbar">
+                        <button type="button" className="secondary-button" onClick={() => setActive('Loan Applications')}>
+                          ← Back to applications
+                        </button>
+                        <span className="loan-detail-context">LOAN APPLICATION DETAILS</span>
+                      </div>
+                      {!application ? (
+                        <div className="panel loan-detail-empty">
+                          <h3>Application not found</h3>
+                          <p>The selected application is not available in the currently loaded records.</p>
+                          <button type="button" className="primary-button" onClick={() => setActive('Loan Applications')}>View all applications</button>
+                        </div>
+                      ) : (
+                        <>
+                          <section className="panel loan-detail-hero">
+                            <div>
+                              <span className="loan-detail-eyebrow">APPLICATION LN-{String(application.id).padStart(4, '0')}</span>
+                              <h2>{application.loanPurpose || 'Loan application'}</h2>
+                              <p>Submitted by {customerName} · Customer ID: {application.customerId}</p>
+                            </div>
+                            <Status status={status.charAt(0) + status.slice(1).toLowerCase()} />
+                          </section>
+                          <section className="panel loan-detail-section">
+                            <div className="panel-header">
+                              <div><h3>Application overview</h3><p>Complete information for this loan application</p></div>
+                            </div>
+                            <div className="loan-detail-grid">
+                              <div><span>Application ID</span><strong>LN-{String(application.id).padStart(4, '0')}</strong></div>
+                              <div><span>Customer name</span><strong>{customerName}</strong></div>
+                              <div><span>Customer ID</span><strong>{application.customerId}</strong></div>
+                              <div><span>Loan purpose</span><strong>{application.loanPurpose || 'Not provided'}</strong></div>
+                              <div><span>Requested amount</span><strong>{Number(application.loanAmount || 0).toLocaleString('en-IN', { style: 'currency', currency: 'INR', maximumFractionDigits: 2 })}</strong></div>
+                              <div><span>Interest rate</span><strong>{application.interestRate != null ? `${application.interestRate}% per year` : 'Not available'}</strong></div>
+                              <div><span>Repayment tenure</span><strong>{application.tenureMonths != null ? `${application.tenureMonths} months` : 'Not available'}</strong></div>
+                              <div><span>Submitted date</span><strong>{application.createdAt ? new Date(application.createdAt).toLocaleString('en-IN') : 'Not available'}</strong></div>
+                              <div><span>Current status</span><strong>{status}</strong></div>
+                            </div>
+                          </section>
+                          <section className="loan-detail-actions">
+                            {['PENDING', 'UNDER_REVIEW'].includes(String(application.status || '').toUpperCase()) && (
+                              <button type="button" className="primary-button" onClick={() => openHumanReview(application)}>
+                                {String(application.status).toUpperCase() === 'PENDING' ? 'Start review' : 'Continue review'}
+                              </button>
+                            )}
+                            <button type="button" className="secondary-button" onClick={() => showReviewAudit(application)}>View audit history</button>
+                            <button type="button" className="secondary-button" onClick={() => setActive('Loan Applications')}>Back to all applications</button>
+                          </section>
+                        </>
+                      )}
+                    </section>
+                  );
+                })()
             ) : active === 'Loan Applications' ? (
                 <section className="panel applications-panel">
                   <div className="panel-header">
                     <div>
                       <h3>Loan Applications</h3>
-                      <p>Live loan application data from your backend</p>
+                      <p>Loan application data from your backend</p>
                     </div>
                     <span className="status approved">{loanApplications.length} applications</span>
                   </div>
+
+                  {reviewNotice && <p className="dialog-feedback success" role="status" style={{ margin: '16px 20px 0' }}>{reviewNotice}</p>}
 
                   {showApplicationForm && (
                       <form onSubmit={submitLoanApplication} style={{ margin: '20px', padding: '22px', border: '1px solid #e2e8f0', borderRadius: '12px', display: 'grid', gap: '14px' }}>
@@ -1066,7 +1373,7 @@ ${summary}`);
                                 style={{ padding: '11px', borderRadius: '8px', border: '1px solid #dbe2ee', width: '100%', boxSizing: 'border-box' }}
                             />      </label>
                           <label style={{ display: 'grid', gap: '7px' }}>Interest rate (%)
-                            <input required type="number" min="0.01" max="100" step="0.01" value={applicationForm.interestRate} onChange={e => setApplicationForm(prev => ({ ...prev, interestRate: e.target.value }))} style={{ padding: '11px', borderRadius: '8px', border: '1px solid #dbe2ee' }} />
+                            <input required type="number" min="0" max="100" step="0.01" value={applicationForm.interestRate} onChange={e => setApplicationForm(prev => ({ ...prev, interestRate: e.target.value }))} style={{ padding: '11px', borderRadius: '8px', border: '1px solid #dbe2ee' }} />
                           </label>
                           <label style={{ display: 'grid', gap: '7px' }}>Tenure (months)
                             <input required type="number" min="1" max="600" step="1" value={applicationForm.tenureMonths} onChange={e => setApplicationForm(prev => ({ ...prev, tenureMonths: e.target.value }))} style={{ padding: '11px', borderRadius: '8px', border: '1px solid #dbe2ee' }} />
@@ -1113,7 +1420,8 @@ ${summary}`);
                                 : `Customer #${application.customerId}`;
                             const statusLabel = (application.status || 'UNKNOWN').replaceAll('_', ' ');
                             return (
-                                <tr key={application.id}>
+                              <Fragment key={application.id}>
+                                <tr>
                                   <td className="id-cell">LN-{String(application.id).padStart(4, '0')}</td>
                                   <td>
                                     <div className="customer-cell">
@@ -1127,15 +1435,35 @@ ${summary}`);
                                   <td>{application.tenureMonths} months</td>
                                   <td><Status status={statusLabel.charAt(0) + statusLabel.slice(1).toLowerCase()} /></td>
                                   <td className="date-cell">{application.createdAt ? new Date(application.createdAt).toLocaleDateString('en-IN') : '—'}</td>
-                                  <td style={{ minWidth: '150px' }}>
+                                  <td style={{ minWidth: '190px' }}>
+                                    <button type="button" className="secondary-button" onClick={() => setSelectedLoanDetailsId(current => String(current) === String(application.id) ? null : application.id)} aria-expanded={String(selectedLoanDetailsId) === String(application.id)}>
+                                      {String(selectedLoanDetailsId) === String(application.id) ? 'Hide details' : 'View details'}
+                                    </button>
                                     {['PENDING', 'UNDER_REVIEW'].includes(String(application.status || '').toUpperCase()) && (
-                                        <button type="button" className="secondary-button" onClick={() => submitHumanReview(application)}>
+                                        <button type="button" className="secondary-button" onClick={() => openHumanReview(application)}>
                                           {String(application.status).toUpperCase() === 'PENDING' ? 'Start review' : 'Decide'}
                                         </button>
                                     )}
                                     <button type="button" className="secondary-button" style={{ marginLeft: '6px' }} onClick={() => showReviewAudit(application)}>Audit</button>
                                   </td>
                                 </tr>
+                                {String(selectedLoanDetailsId) === String(application.id) && (
+                                  <tr className="loan-application-expanded-row" id={`loan-application-details-${application.id}`} key={`details-${application.id}`}>
+                                    <td colSpan={9}>
+                                      <div className="loan-application-expanded-details">
+                                        <div><span>Application ID</span><strong>LN-{String(application.id).padStart(4, '0')}</strong></div>
+                                        <div><span>Customer</span><strong>{customerName}</strong></div>
+                                        <div><span>Loan purpose</span><strong>{application.loanPurpose || 'Not provided'}</strong></div>
+                                        <div><span>Requested amount</span><strong>{Number(application.loanAmount || 0).toLocaleString('en-IN', { style: 'currency', currency: 'INR', maximumFractionDigits: 2 })}</strong></div>
+                                        <div><span>Interest rate</span><strong>{application.interestRate != null ? `${application.interestRate}% per year` : 'Not available'}</strong></div>
+                                        <div><span>Repayment tenure</span><strong>{application.tenureMonths != null ? `${application.tenureMonths} months` : 'Not available'}</strong></div>
+                                        <div><span>Submitted date</span><strong>{application.createdAt ? new Date(application.createdAt).toLocaleString('en-IN') : 'Not available'}</strong></div>
+                                        <button type="button" className="secondary-button" onClick={() => setSelectedLoanDetailsId(null)}>Close details</button>
+                                      </div>
+                                    </td>
+                                  </tr>
+                                )}
+                              </Fragment>
                             );
                           })}
                           </tbody>
@@ -1190,15 +1518,25 @@ ${summary}`);
                     {profileSuccess && <p style={{ color: '#15803d' }}>{profileSuccess}</p>}
                     {scoringError && <p style={{ color: '#dc2626' }}>{scoringError}</p>}
                     {scoreResult && (
-                        <div style={{ border: '1px solid #e2e8f0', borderRadius: '12px', padding: '20px', display: 'grid', gap: '12px' }}>
-                          <h3 style={{ margin: 0 }}>Scoring Result</h3>
-                          {Object.entries(scoreResult).map(([key, value]) => (
-                              <div key={key} style={{ display: 'flex', justifyContent: 'space-between', gap: '16px', borderBottom: '1px solid #eef2f7', padding: '8px 0' }}>
-                                <b>{key.replace(/([A-Z])/g, ' $1').replace(/^./, c => c.toUpperCase())}</b>
-                                <span style={{ textAlign: 'right' }}>{typeof value === 'object' && value !== null ? JSON.stringify(value) : String(value)}</span>
-                              </div>
+                        <section className="score-detail-panel" aria-live="polite">
+                          <div className="score-detail-heading">
+                            <div><span className="dialog-eyebrow">CREDIT ASSESSMENT</span><h3>Credit scoring result</h3><p>Generated from the selected customer's latest credit profile.</p></div>
+                            <span className="score-detail-badge">{scoreResult.creditRiskCategory || scoreResult.riskCategory || 'Scored'}</span>
+                          </div>
+                          <div className="score-detail-primary">
+                            <div><span>Credit score</span><strong>{scoreResult.creditScore ?? scoreResult.score ?? 'N/A'}</strong><small>Illustrative demo score · 300–900</small></div>
+                            <div className="score-detail-meter"><span style={{width: `${Math.max(0, Math.min(100, (Number(scoreResult.creditScore ?? scoreResult.score) - 300) / 6))}%`}} /></div>
+                          </div>
+                          <div className="score-detail-grid">
+                            {Object.entries(scoreResult).filter(([key, value]) => !['creditScore','score'].includes(key) && value !== null && value !== undefined && typeof value !== 'object').map(([key, value]) => (
+                              <div key={key}><span>{key.replace(/([A-Z])/g, ' $1').replace(/^./, c => c.toUpperCase())}</span><strong>{String(value).replaceAll('_', ' ')}</strong></div>
+                            ))}
+                          </div>
+                          {Object.entries(scoreResult).filter(([, value]) => value && typeof value === 'object').map(([key, value]) => (
+                            <div className="score-component-section" key={key}><h4>{key.replace(/([A-Z])/g, ' $1').replace(/^./, c => c.toUpperCase())}</h4><div className="score-component-grid">{(Array.isArray(value) ? value.map((v,i)=>[String(i+1),v]) : Object.entries(value)).map(([name, detail]) => <div key={name}><span>{String(name).replace(/([A-Z])/g, ' $1').replaceAll('_',' ')}</span><strong>{typeof detail === 'object' && detail !== null ? JSON.stringify(detail) : String(detail)}</strong></div>)}</div></div>
                           ))}
-                        </div>
+                          <p className="score-demo-note">This is an illustrative application score, not a score issued by a real credit bureau.</p>
+                        </section>
                     )}
                   </div>
                 </section>
@@ -1298,7 +1636,7 @@ ${summary}`);
 
                     {eligibilityResult && (
                         <div style={{ border: '1px solid #e2e8f0', borderRadius: '12px', padding: '20px', display: 'grid', gap: '14px' }}>
-                          <h3 style={{ margin: 0 }}>Eligibility Result</h3>
+                          <div className="decision-detail-heading"><div><span className="dialog-eyebrow">AUTOMATED UNDERWRITING</span><h3 style={{ margin: '5px 0' }}>Eligibility decision</h3><p>{(() => { const app = loanApplications.find(item => String(item.id) === String(eligibilityLoanId)); return app ? `Application #${app.id} · ${app.loanPurpose || 'Loan application'} · ${Number(app.loanAmount || 0).toLocaleString('en-IN', { style: 'currency', currency: 'INR', maximumFractionDigits: 0 })}` : `Application #${eligibilityLoanId}`; })()}</p></div><span className={`status ${(eligibilityResult.decision || '').toLowerCase().replaceAll('_', '-')}`}>{String(eligibilityResult.decision || 'UNKNOWN').replaceAll('_', ' ')}</span></div>
                           <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '12px', flexWrap: 'wrap' }}>
                             <strong style={{ fontSize: '24px' }}>{String(eligibilityResult.decision || 'UNKNOWN').replaceAll('_', ' ')}</strong>
                             <span className={`status ${(eligibilityResult.decision || '').toLowerCase().replaceAll('_', '-')}`}>{eligibilityResult.decision}</span>
@@ -1381,6 +1719,13 @@ ${summary}`);
                       );
                     })()}
 
+                    {decisionHistory.length > 0 && (
+                      <div className="history-summary-strip">
+                        <div><span>Recorded evaluations</span><strong>{decisionHistory.length}</strong></div>
+                        <div><span>Latest evaluation</span><strong>{decisionHistory[0]?.evaluatedAt ? new Date(decisionHistory[0].evaluatedAt).toLocaleDateString('en-IN') : 'Date unavailable'}</strong></div>
+                        <div><span>Latest outcome</span><strong>{String(decisionHistory[0]?.decision || 'UNKNOWN').replaceAll('_', ' ')}</strong></div>
+                      </div>
+                    )}
                     {decisionHistory.map(item => {
                       const decision = String(item.decision || 'UNKNOWN');
                       const statusClass = decision.toLowerCase().replaceAll('_', '-');
@@ -1407,7 +1752,7 @@ ${summary}`);
                   <div className="panel-header">
                     <div>
                       <h3>Customers</h3>
-                      <p>Live customer data from your backend</p>
+                      <p>Customer data from your backend</p>
                     </div>
                     <span className="status approved">{customers.length} customers</span>
                   </div>
@@ -1451,33 +1796,55 @@ ${summary}`);
                   )}
                 </section>
             ) : active === 'Settings' ? (
-                <section className="panel applications-panel">
-                  <div className="panel-header">
-                    <div>
-                      <h3>Settings</h3>
-                      <p>Account and workspace information</p>
-                    </div>
+                <div className="settings-page">
+                  <section className="settings-intro panel">
+                    <div className="settings-intro-icon"><Settings size={22} /></div>
+                    <div><h2>Settings & profile</h2><p>Review your account identity, access level, and workspace information.</p></div>
+                    <span className="settings-readonly">Read-only configuration</span>
+                  </section>
+                  <div className="settings-grid">
+                    <section className="panel settings-card">
+                      <div className="settings-card-heading"><div className="settings-icon blue"><Users size={18} /></div><div><h3>Account profile</h3><p>Signed-in identity and access</p></div></div>
+                      <dl>
+                        <div><dt>Display name</dt><dd>{getDisplayName(user, token)}</dd></div>
+                        <div><dt>Email address</dt><dd>{user.email || '—'}</dd></div>
+                        <div><dt>Workspace role</dt><dd><span className="role-chip">{user.role || 'Authenticated user'}</span></dd></div>
+                        <div><dt>Authentication</dt><dd>JWT access token</dd></div><div><dt>Account type</dt><dd>{isCustomer ? "Customer portal" : "Staff workspace"}</dd></div>
+                      </dl>
+                      <button className="settings-action" onClick={logout}><LogOut size={15} /> Sign out securely</button>
+                    </section>
+                    <section className="panel settings-card">
+                      <div className="settings-card-heading"><div className="settings-icon purple"><Activity size={18} /></div><div><h3>Workspace</h3><p>Current application environment</p></div></div>
+                      <dl>
+                        <div><dt>Platform</dt><dd>LoanEngine</dd></div>
+                        <div><dt>Environment</dt><dd><span className="environment-chip"><i className="live-dot" /> Demo environment</span></dd></div>
+                        <div><dt>Timezone</dt><dd>{Intl.DateTimeFormat().resolvedOptions().timeZone}</dd></div>
+                        <div><dt>Date format</dt><dd>DD/MM/YYYY · en-IN</dd></div>
+                      </dl>
+                    </section>
+                    <section className="panel settings-card">
+                      <div className="settings-card-heading"><div className="settings-icon amber"><ShieldCheck size={18} /></div><div><h3>Decision policy</h3><p>Illustrative engine configuration</p></div></div>
+                      <dl>
+                        <div><dt>Scoring model</dt><dd>Credit Scoring Engine v1.0</dd></div>
+                        <div><dt>Score range</dt><dd>300–900</dd></div>
+                        <div><dt>Eligibility rules</dt><dd>Rule version supplied by evaluation</dd></div>
+                        <div><dt>Policy controls</dt><dd>Managed by backend configuration</dd></div>
+                      </dl>
+                      <p className="settings-note">Thresholds and scoring weights are illustrative demo rules, not a real lending policy.</p>
+                    </section>
+                    <section className="panel settings-card">
+                      <div className="settings-card-heading"><div className="settings-icon green"><LockKeyhole size={18} /></div><div><h3>Data & privacy</h3><p>Demo data and session handling</p></div></div>
+                      <dl>
+                        <div><dt>Data classification</dt><dd>Synthetic demo data</dd></div>
+                        <div><dt>Credit bureau source</dt><dd>Not connected</dd></div>
+                        <div><dt>Backend connectivity</dt><dd><span className="environment-chip"><i className="live-dot" /> API-backed workspace</span></dd></div>
+                        <div><dt>Session</dt><dd>JWT access token stored in browser</dd></div>
+                      </dl>
+                      <p className="settings-note">Illustrative demo data only. Not real credit bureau information. Do not enter real customer financial information.</p>
+                    </section>
                   </div>
-                  <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(240px, 1fr))', gap: '16px', padding: '8px 20px 24px' }}>
-                    <div className="panel" style={{ padding: '20px' }}>
-                      <h3 style={{ marginTop: 0 }}>Account</h3>
-                      <p><b>Email</b></p>
-                      <p>{user.email || '—'}</p>
-                      <p><b>Role</b></p>
-                      <p>{user.role || 'Authenticated user'}</p>
-                    </div>
-                    <div className="panel" style={{ padding: '20px' }}>
-                      <h3 style={{ marginTop: 0 }}>Workspace</h3>
-                      <p><b>Environment</b></p>
-                      <p>Demo environment</p>
-                      <p><b>Data notice</b></p>
-                      <p>Illustrative demo data. Not real credit bureau information.</p>
-                    </div>
-                  </div>
-                  <div style={{ padding: '0 20px 20px' }}>
-                    <button className="secondary-button" onClick={() => setActive(isCustomer ? 'Customer Portal' : 'Overview')}>Back to overview</button>
-                  </div>
-                </section>
+                  <div className="settings-footer"><span>Some settings are read-only because the backend does not currently expose workspace configuration APIs.</span><button className="secondary-button" onClick={() => setActive('Overview')}>Back to overview</button></div>
+                </div>
             ) : (
                 <section className="panel placeholder-panel">
                   <div className="placeholder-icon"><Sparkles size={23} /></div>
@@ -1485,9 +1852,77 @@ ${summary}`);
                   <p>This workspace is designed. Next, we'll connect it to your existing Spring Boot APIs and make each action functional.</p>
                   <div className="placeholder-actions">
                     <button className="primary-button" onClick={() => setActive(isCustomer ? 'Customer Portal' : 'Overview')}>Back to overview</button>
-                    <button className="secondary-button">API integration next</button>
+                    <span className="secondary-button static">API integration planned</span>
                   </div>
                 </section>
+            )}
+
+            {reviewDialog && (
+                <div className="dialog-backdrop" role="presentation" onMouseDown={event => { if (event.target === event.currentTarget && !reviewSubmitting) setReviewDialog(null); }}>
+                  <section className="workflow-dialog" role="dialog" aria-modal="true" aria-labelledby="review-dialog-title">
+                    <div className="workflow-dialog-header">
+                      <div>
+                        <span className="dialog-eyebrow">LOAN OFFICER WORKFLOW</span>
+                        <h2 id="review-dialog-title">Review application #{reviewDialog.id}</h2>
+                        <p>Record a decision with a clear explanation for the audit trail.</p>
+                      </div>
+                      <button type="button" className="dialog-close" onClick={() => setReviewDialog(null)} disabled={reviewSubmitting} aria-label="Close review dialog"><X size={18} /></button>
+                    </div>
+                    <div className="review-progress" aria-label="Review workflow progress">
+                      <span className="complete">Application received</span><i /><span className={String(reviewDialog.status).toUpperCase() === 'UNDER_REVIEW' ? 'current' : ''}>Officer review</span><i /><span>Final decision</span>
+                    </div>
+                    <div className="dialog-context-grid">
+                      <div><span>Application amount</span><strong>{Number(reviewDialog.loanAmount || 0).toLocaleString('en-IN', { style: 'currency', currency: 'INR', maximumFractionDigits: 0 })}</strong></div>
+                      <div><span>Current status</span><strong>{String(reviewDialog.status || 'UNKNOWN').replaceAll('_', ' ')}</strong></div>
+                      <div><span>Customer ID</span><strong>#{reviewDialog.customerId ?? 'N/A'}</strong></div>
+                      <div><span>Loan purpose</span><strong>{reviewDialog.loanPurpose || 'Not provided'}</strong></div>
+                    </div>
+                    <label className="dialog-field">Review action
+                      <select value={reviewAction} onChange={event => setReviewAction(event.target.value)} disabled={String(reviewDialog.status).toUpperCase() !== 'UNDER_REVIEW'}>
+                        {String(reviewDialog.status).toUpperCase() === 'PENDING' ? <option value="START_REVIEW">Start review</option> : <><option value="APPROVE">Approve application</option><option value="REJECT">Reject application</option></>}
+                      </select>
+                    </label>
+                    <label className="dialog-field">Review notes <span>Required · 10–2,000 characters</span>
+                      <textarea value={reviewNotes} onChange={event => setReviewNotes(event.target.value)} maxLength={2000} rows={5} placeholder="Summarize the checks performed and the reason for this action…" />
+                      <small className="dialog-character-count">{reviewNotes.trim().length}/2,000 characters</small>
+                    </label>
+                    {reviewDialogError && <p className="dialog-feedback error" role="alert">{reviewDialogError}</p>}
+                    <div className="workflow-dialog-actions">
+                      <button type="button" className="secondary-button" onClick={() => setReviewDialog(null)} disabled={reviewSubmitting}>Cancel</button>
+                      <button type="button" className="primary-button" onClick={submitHumanReview} disabled={reviewSubmitting || reviewNotes.trim().length < 10}>
+                        {reviewSubmitting ? 'Saving review…' : 'Save review action'}
+                      </button>
+                    </div>
+                  </section>
+                </div>
+            )}
+
+            {auditDialog && (
+                <div className="dialog-backdrop" role="presentation" onMouseDown={event => { if (event.target === event.currentTarget) setAuditDialog(null); }}>
+                  <section className="workflow-dialog audit-dialog" role="dialog" aria-modal="true" aria-labelledby="audit-dialog-title">
+                    <div className="workflow-dialog-header">
+                      <div>
+                        <span className="dialog-eyebrow">APPLICATION AUDIT</span>
+                        <h2 id="audit-dialog-title">Review history · #{auditDialog.application.id}</h2>
+                        <p>Human review actions recorded for this application.</p>
+                      </div>
+                      <button type="button" className="dialog-close" onClick={() => setAuditDialog(null)} aria-label="Close audit dialog"><X size={18} /></button>
+                    </div>
+                    {auditLoading ? <p className="dialog-empty">Loading audit records…</p> : auditError ? <p className="dialog-feedback error" role="alert">{auditError}</p> : auditDialog.records.length === 0 ? <p className="dialog-empty">No human review audit records are available for this application.</p> : (
+                      <div className="audit-record-list">
+                        {auditDialog.records.map((record, index) => (
+                          <article className="audit-record" key={record.id ?? `${record.createdAt}-${index}`}>
+                            <div className="audit-record-top"><strong>{String(record.action || 'REVIEW').replaceAll('_', ' ')}</strong><time>{record.createdAt ? new Date(record.createdAt).toLocaleString('en-IN') : 'Timestamp unavailable'}</time></div>
+                            <p>{record.previousStatus || '—'} <ArrowUpRight size={13} /> {record.newStatus || '—'}</p>
+                            <div><span>Reviewer</span><b>{record.reviewerEmail || 'Not available'}</b></div>
+                            <blockquote>{record.notes || 'No notes recorded.'}</blockquote>
+                          </article>
+                        ))}
+                      </div>
+                    )}
+                    <div className="workflow-dialog-actions"><button type="button" className="secondary-button" onClick={() => setAuditDialog(null)}>Close</button></div>
+                  </section>
+                </div>
             )}
 
             <footer className="footer">
@@ -1610,7 +2045,7 @@ function AuthScreen({ onAuthenticated }) {
                   <label>Mobile number</label>
                   <input type="tel" value={phoneNumber} onChange={e => setPhoneNumber(e.target.value)} autoComplete="tel" pattern="[+]?[0-9]{10,15}" placeholder="10–15 digits" required />
                   <label>Date of birth</label>
-                  <input type="date" value={dateOfBirth} onChange={e => setDateOfBirth(e.target.value)} max={new Date().toISOString().slice(0,10)} required />
+                  <input type="date" value={dateOfBirth} onChange={e => setDateOfBirth(e.target.value)} max={getYesterdayDateInputValue()} required />
                   <label>Account type</label>
                   <select
                       value={registrationRole}
@@ -1640,6 +2075,7 @@ function AuthScreen({ onAuthenticated }) {
             <input
                 type="email"
                 autoComplete="email"
+                maxLength={254}
                 value={email}
                 onChange={e => setEmail(e.target.value)}
                 placeholder="you@example.com"
@@ -1659,12 +2095,13 @@ function AuthScreen({ onAuthenticated }) {
                 onChange={e => setPassword(e.target.value)}
                 placeholder="At least 8 characters"
                 minLength={8}
+                maxLength={72}
                 required
             />
 
             {mode === 'register' && (<>
               <label>Confirm password</label>
-              <input type="password" autoComplete="new-password" value={confirmPassword} onChange={e => setConfirmPassword(e.target.value)} placeholder="Re-enter password" minLength={8} required />
+              <input type="password" autoComplete="new-password" value={confirmPassword} onChange={e => setConfirmPassword(e.target.value)} placeholder="Re-enter password" minLength={8} maxLength={72} required />
             </>)}
 
             {error && (
@@ -1680,6 +2117,7 @@ function AuthScreen({ onAuthenticated }) {
             )}
 
             <button
+                type="submit"
                 className="auth-submit"
                 disabled={busy}
             >
@@ -1702,6 +2140,7 @@ function AuthScreen({ onAuthenticated }) {
                   Don't have an account?
 
                   <button
+                      type="button"
                       onClick={() => {
                         setMode('register');
                         setRegistrationRole('CUSTOMER');
@@ -1721,6 +2160,7 @@ function AuthScreen({ onAuthenticated }) {
                   Already registered?
 
                   <button
+                      type="button"
                       onClick={() => {
                         setMode('login');
                         setError('');
@@ -1749,7 +2189,6 @@ function Metric({
                   title,
                   value,
                   change,
-                  positive,
                   subtitle,
                   icon: Icon,
                   accent
@@ -1775,14 +2214,8 @@ function Metric({
 
         <div className="metric-foot">
 
-        <span className={`change ${positive ? 'positive' : 'negative'}`}>
-
-          {positive
-              ? <ArrowUpRight size={13} />
-              : <ArrowDownRight size={13} />}
-
+        <span className="change neutral">
           {change}
-
         </span>
 
           <span>{subtitle}</span>
@@ -1809,7 +2242,7 @@ function Legend({ color, label, value }) {
   );
 }
 
-function ApplicationTable({ rows }) {
+function ApplicationTable({ rows, onView }) {
 
   return (
 
@@ -1875,8 +2308,8 @@ function ApplicationTable({ rows }) {
                 </td>
 
                 <td>
-                  <button className="row-more">
-                    <MoreHorizontal size={17} />
+                  <button type="button" className="dashboard-row-view-button" onClick={() => onView?.(r)} aria-label={`View application ${r.id}`}>
+                    View
                   </button>
                 </td>
 
@@ -1910,8 +2343,12 @@ function Score({ score }) {
 }
 
 function Status({ status }) {
-
-  const cls = status.toLowerCase().replace(' ', '-');
+  const normalizedStatus = String(status || '').trim().toLowerCase();
+  const cls = ['manual review', 'under review'].includes(normalizedStatus)
+      ? 'review'
+      : normalizedStatus === 'cancelled'
+          ? 'pending'
+          : normalizedStatus.replaceAll(' ', '-');
 
   return (
 

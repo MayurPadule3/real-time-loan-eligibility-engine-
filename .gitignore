@@ -38,3 +38,10 @@ frontend/dist/
 frontend/.env
 frontend/.env.*
 !frontend/.env.example
+
+# Local Docker Compose secrets/config
+.env
+.env.*
+!.env.example
+# Local RSA keys
+.local-keys/
